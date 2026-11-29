@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+
+# Jupyter / Notebooks
+.ipynb_checkpoints/
+
+# Research PDFs (third-party copyrighted papers; regenerate via `python3 research/download_papers.py`)
+research/*.pdf
+
+# Datasets, Model Checkpoints & Weights (store large artifacts in Google Drive / HF Hub)
+data/
+checkpoints/
+*.pt
+*.pth
+*.ckpt
+*.bin
+*.safetensors
+*.gguf
+*.parquet
+
+# Secrets & Environment
+.env
+.env.*
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
