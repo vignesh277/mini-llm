@@ -109,7 +109,7 @@ def build_optimizers(model: MiniLlama, train_cfg: TrainConfig) -> list[Optimizer
     if train_cfg.optimizer == "adamw":
         return [AdamW([{"params": hidden, "weight_decay": train_cfg.weight_decay},
                        {"params": other}], **adam_args)]
-    muon = Muon(hidden, lr=train_cfg.muon_lr, momentum=train_cfg.muon_momentum,
+    muon = Muon(hidden, lr=train_cfg.effective_muon_lr, momentum=train_cfg.muon_momentum,
                 ns_steps=train_cfg.muon_ns_steps, weight_decay=train_cfg.weight_decay)
     return [muon, AdamW(other, **adam_args)]
 
