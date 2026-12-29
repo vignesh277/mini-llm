@@ -81,3 +81,19 @@ A curated collection of **30 foundational & frontier LLM research papers** (2015
 2. **SwiGLU (`06`)** — only 5 pages and crystal clear.
 3. **LIMA (`15`)** — minimal heavy math, big conceptual insight into how chat models work.
 4. **SmolLM2 (`19`)** — modern, super practical look at how to squeeze maximum smarts out of a ~135M parameter model.
+
+## Optional V2 reading list
+
+Run `python3 research/download_papers.py --v2` to fetch only these seven local
+`v2_*.pdf` files. The default command and numbered 01–30 syllabus stay unchanged.
+These are research questions for the next run, separate from the original synthesis.
+
+| Priority | Paper | What to investigate |
+| --- | --- | --- |
+| 1 | [L20-Edu-135M](https://arxiv.org/abs/2606.22189) | Compare a deeper, narrower model with our 16-layer baseline at equal compute. The study used about 13B tokens on an L20, so its results do not predict our L4 run. |
+| 2 | [The Common Pile v0.1](https://arxiv.org/abs/2506.05209) | Inspect the mix and filtering behind our default corpus. Follow [the project data policy](../DATA_LICENSES.md) for source selection. |
+| 3 | [Instruction-Following Evaluation (IFEval)](https://arxiv.org/abs/2311.07911) | Define held-out checks for requested formats and lengths before SFT. Score factual correctness separately. |
+| 4 | [Muon is Scalable for LLM Training](https://arxiv.org/abs/2502.16982) | Compare Muon plus AdamW with AdamW using the same batches. Track validation BPB and elapsed compute units. |
+| 5 | [Gated Attention for Large Language Models](https://arxiv.org/abs/2505.06708) | Test an output gate in isolation. The dense experiments used 1.7B parameters, so measure the benefit at our scale. |
+| 6 | [Anatomical Heterogeneity in Transformer Language Models](https://arxiv.org/abs/2603.19348) | Study layer sensitivity in SmolLM2-135M before proposing changes to layer allocation. |
+| 7 | [Physics of Language Models, Part 4.2 — Canon Layers at Scale](https://arxiv.org/abs/2611.24963) | Examine which evaluations detect benefits from local convolutions and whether the extra cost is justified. |

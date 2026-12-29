@@ -6,6 +6,7 @@ copyrights and keep the repository lightweight. Run this script anytime to fetch
 the papers locally directly from arXiv / OpenAI:
 
     python3 research/download_papers.py
+    python3 research/download_papers.py --v2      # only the optional V2 supplement
     python3 research/download_papers.py --force   # re-download existing files
 """
 
@@ -52,12 +53,24 @@ PAPERS: list[tuple[str, str]] = [
     ("30_memonce_scalable_memory_2026.pdf", "https://arxiv.org/pdf/2611.27973.pdf"),
 ]
 
+# Keep the original numbered reading map and default download unchanged.
+V2_PAPERS = [
+    ("v2_l20_edu_135m.pdf", "https://arxiv.org/pdf/2606.22189"),
+    ("v2_gated_attention.pdf", "https://arxiv.org/pdf/2505.06708"),
+    ("v2_anatomical_heterogeneity.pdf", "https://arxiv.org/pdf/2603.19348"),
+    ("v2_canon_layers.pdf", "https://arxiv.org/pdf/2611.24963"),
+    ("v2_muon.pdf", "https://arxiv.org/pdf/2502.16982"),
+    ("v2_common_pile.pdf", "https://arxiv.org/pdf/2506.05209"),
+    ("v2_ifeval.pdf", "https://arxiv.org/pdf/2311.07911"),
+]
+
 HEADERS = {"User-Agent": "mini-llm-study-library/1.0 (educational personal study)"}
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Download curated LLM research PDFs.")
     parser.add_argument("--force", action="store_true", help="Re-download existing PDFs.")
+    parser.add_argument("--v2", action="store_true", help="Fetch only the optional V2 supplement.")
     args = parser.parse_args()
 
     out_dir = Path(__file__).resolve().parent
@@ -65,7 +78,8 @@ def main() -> None:
     skipped = 0
     failed: list[tuple[str, str]] = []
 
-    for filename, url in PAPERS:
+    papers = V2_PAPERS if args.v2 else PAPERS
+    for filename, url in papers:
         dest = out_dir / filename
         if dest.exists() and not args.force:
             print(f"  SKIP {filename} (already exists)")
