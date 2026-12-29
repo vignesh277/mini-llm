@@ -169,7 +169,11 @@ class TrainConfig:
     decay_fraction: float = 0.20  # Final 20% of steps linearly decay peak_lr -> min_lr
     peak_lr: float = 6e-4
     min_lr: float = 0.0
-    muon_lr: float = 2e-2
+    # None = reuse peak_lr. Our Muon scales updates by 0.2*sqrt(max(A, B)) so their RMS matches
+    # AdamW's, which lets Muon "directly reuse the learning rate and weight decay tuned for AdamW"
+    # (arXiv:2502.16982 Eq. 4, Sec. 2.2). The old 2e-2 default came from Keller Jordan's different
+    # scaling convention and made updates ~33x larger.
+    muon_lr: float | None = None
     muon_momentum: float = 0.95
     muon_ns_steps: int = 5
     beta1: float = 0.9
@@ -218,6 +222,12 @@ class TrainConfig:
             raise ValueError(f"Invalid learning rates: peak_lr={self.peak_lr}, min_lr={self.min_lr}")
         if self.grad_clip < 0:
             raise ValueError(f"grad_clip must be >= 0, got {self.grad_clip}")
+        if self.muon_lr is not None and self.muon_lr <= 0:
+            raise ValueError(f"muon_lr must be positive when set, got {self.muon_lr}")
+
+    @property
+    def effective_muon_lr(self) -> float:
+        return self.peak_lr if self.muon_lr is None else self.muon_lr
 
     @property
     def decay_steps(self) -> int:

@@ -235,7 +235,7 @@ Reading all 30 papers also clarifies what to **intentionally skip** in Stages 1�
 ### 5.2 Defect Found During Review — Fix Before Any Muon Run
 
 `src/minillm/training/optimizer.py` implements Moonshot's update `W ← W − η(0.2·O·√max(A,B) + λW)` correctly (`v2:Muon` Eq. 4). That scaling exists **so Muon can "directly reuse the learning rate and weight decay tuned for AdamW"** (`v2:Muon` §2.2). But `TrainConfig.muon_lr = 2e-2` is Keller Jordan's LR, which belongs to a different scaling convention. Result: Muon updates are **~33× larger** than AdamW's (`0.02` vs `6e-4`), and decoupled weight decay is ~33× stronger. V1 used AdamW, so no measured run was affected.
-- **Fix:** default `muon_lr = peak_lr` (or remove the separate LR), and add a unit test asserting Muon update RMS ≈ `0.2 · lr`.
+- **Fixed 2026-12-30:** `TrainConfig.muon_lr` now defaults to `None` = reuse `peak_lr` (`effective_muon_lr`); `--muon-lr` still overrides. Tests assert the default and update RMS ≈ `0.2 · lr`. Old checkpoints that stored `muon_lr=0.02` keep that value on resume.
 - **Also from `v2:Muon`:**
   - Keep GQA `w_k`/`w_v` as whole matrices; per-KV-head orthogonalization caused instability (§2.2).
   - SFT with the **same optimizer** as pretraining. Muon-pretrain → AdamW-SFT gave the worst MMLU (`50.2` vs `55.7` Muon/Muon, Table 6). `sft.py` currently always uses AdamW.

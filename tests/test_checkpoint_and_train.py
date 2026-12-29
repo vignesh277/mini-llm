@@ -139,6 +139,33 @@ def test_muon_rms_scale_and_decoupled_decay():
     torch.testing.assert_close(p, expected)
 
 
+def test_muon_lr_defaults_to_adamw_peak_lr(tmp_path):
+    model = MiniLlama(_model_config())
+    cfg = _train_config(tmp_path, optimizer="muon")
+    assert cfg.muon_lr is None and cfg.effective_muon_lr == cfg.peak_lr
+    muon, adamw = build_optimizers(model, cfg)
+    assert isinstance(muon, Muon)
+    assert {g["lr"] for g in muon.param_groups} == {g["lr"] for g in adamw.param_groups} == {cfg.peak_lr}
+    override = _train_config(tmp_path, optimizer="muon", muon_lr=3e-3)
+    assert build_optimizers(model, override)[0].param_groups[0]["lr"] == 3e-3
+    with pytest.raises(ValueError):
+        _train_config(tmp_path, optimizer="muon", muon_lr=0.0)
+
+
+def test_muon_update_rms_matches_adamw_scale():
+    # Moonshot scaling targets update RMS ~= 0.2 * lr for any matrix shape (Lemma 1 + Eq. 4).
+    torch.manual_seed(0)
+    lr = 1e-3
+    for shape in [(64, 64), (32, 128), (128, 32)]:
+        p = torch.nn.Parameter(torch.randn(shape))
+        before = p.detach().clone()
+        opt = Muon([p], lr=lr, momentum=0.0, weight_decay=0.0)
+        p.grad = torch.randn(shape)
+        opt.step()
+        rms = (p.detach() - before).pow(2).mean().sqrt().item()
+        assert 0.6 * 0.2 * lr < rms < 1.4 * 0.2 * lr, (shape, rms)
+
+
 def test_resume_matches_uninterrupted_with_dropout_and_muon(tmp_path, monkeypatch):
     model_cfg = _model_config(dropout=0.15)
     continuous = _train_config(tmp_path / "continuous", optimizer="muon")

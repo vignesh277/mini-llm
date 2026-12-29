@@ -167,7 +167,7 @@ def run_pretrain(
                 "val_loss": None, "val_bpb": None,
             }
             if cfg.optimizer == "muon":
-                metrics["muon_lr"] = cfg.muon_lr * mult
+                metrics["muon_lr"] = cfg.effective_muon_lr * mult
             if evaluate:
                 # Shared evaluator sums NLL and UTF-8 target bytes over the same unmasked labels.
                 dtype = getattr(torch, cfg.dtype)
