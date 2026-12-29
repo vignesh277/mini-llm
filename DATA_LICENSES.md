@@ -1,28 +1,68 @@
 # Data Provenance & Licensing Ledger
 
-This project strictly separates three licensing layers:
+> **Goal:** avoid copyright risk. This is an engineering policy, not legal advice. If weights are ever used commercially or the stakes rise, have a lawyer review this file.
 
-1. **Repository code, notebooks, and original study notes** — licensed under the [MIT License](LICENSE).
-2. **External training datasets** — **never committed to Git**. Downloaded at runtime from their upstream hosts and governed by their respective licenses below.
-3. **Trained model weights (if ever released externally, e.g., on Hugging Face Hub)** — require a separate release review, Model Card, dataset attribution notice, memorization check, and a neutral model name (do not name released weights `Llama-*` or `GPT-*`).
+This project separates three licensing layers:
+
+1. **Repository code, notebooks, and original study notes:** [MIT License](LICENSE). Adapted third-party code is credited in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+2. **External training datasets:** **never committed to Git.** They are downloaded at runtime from their upstream hosts and stay under their own licenses (below).
+3. **Trained model weights:** licensed separately from the code (see [Weights Release Rules](#weights-release-rules)).
+
+MIT is our *code* license. Training data does not have to be MIT. It must carry a license that clearly allows copying for training and allows us to publish the resulting weights.
 
 ---
 
-## Active Fast-Track Dataset Stack (Maximally Copyright-Clean)
+## Allowed Licenses (Per Document)
 
-| Stage / Role | Dataset (Hugging Face ID) | Upstream License | Notes & Attribution Requirements |
-| :--- | :--- | :--- | :--- |
-| **Stage 5 Pretraining (Default)** | `common-pile/comma_v0.1_training_dataset` *(EleutherAI Common Pile v0.1)* | Open Definition 2.1 openly licensed & public-domain sources *(per-source licenses, incl. CC0, CC-BY, CC-BY-SA, permissive code, public domain)* | Curated 8 TB openly licensed / public-domain corpus (`arXiv:2506.05209`). Credit EleutherAI & Common Pile contributors; check per-source attribution/share-alike notes before redistributing weights or derivatives. |
-| **Stage 6 SFT (Default)** | `OpenAssistant/oasst1` & `OpenAssistant/oasst2` | Apache 2.0 | Human-written, crowdsourced multi-turn conversations. Filter `deleted=False`, `review_result=True`, high-ranked replies (`rank=0`), and split train/val by `message_tree_id`. Credit LAION / OpenAssistant contributors. |
-| **Stage 4 Rehearsal (Optional)** | `roneneldan/TinyStories` | CDLA-Sharing-1.0 | Short synthetic children's stories (GPT-3.5/4 generated) used strictly for fast architecture & training-pipeline rehearsal (~30M model). Do not redistribute raw dataset; review generation terms before releasing rehearsal weights. |
-
-## Optional / Documented Alternatives (Not Default)
-
-| Dataset | Upstream License | Caveats |
+| Tier | Licenses | Default? |
 | :--- | :--- | :--- |
-| `HuggingFaceFW/fineweb-edu` | ODC-By 1.0 + Common Crawl Terms of Use | Higher educational density per token, but ODC-By covers the database compilation — not underlying copyrighted web pages. Include ODC-By attribution if used. |
-| `HuggingFaceTB/smoltalk` | Mixed (Apache 2.0 for HF's newly generated slices; per-component licenses for third-party slices) | Audit individual subsets before use; some synthetic subsets may carry upstream model-output license terms (e.g., Llama 3.1 naming terms). |
+| **1. Strict (default for V2)** | Public domain (incl. US government works), CC0, CC-BY (any version), Open Parliament Licence and similar attribution-only open licenses, permissive code (MIT, BSD, Apache-2.0, ISC) | **Yes** |
+| **2. Share-alike (opt-in only)** | CC-BY-SA (any version) | Only with explicit user approval. If used, release the weights under **CC-BY-SA-4.0** |
+| **Never** | NC (non-commercial), ND (no-derivatives), GFDL, unknown or missing license, "all rights reserved", terms-of-use-only data, copyleft code (GPL/AGPL) | — |
 
-## Explicitly Disallowed Sources
+**Fail closed:** a document whose license field is missing or unrecognized is dropped. The shard builder must record, in the manifest, the license counts it kept and dropped per source.
 
-Never use shadow libraries (e.g., Books3, LibGen), scraped paywalled sites, `-NC` (non-commercial) datasets (e.g., Alpaca), scraped proprietary chat logs (e.g., ShareGPT), or commercial textbook PDFs for training or inclusion in this repository.
+---
+
+## Active Dataset Stack
+
+| Role | Dataset (HF ID) | License | Rules |
+| :--- | :--- | :--- | :--- |
+| **V2 pretraining (default)** | Common Pile v0.1 per-source `common-pile/<source>_filtered` datasets *(EleutherAI, `arXiv:2506.05209`)* | Per document: see the `metadata` license fields | Filter documents by the Tier 1 allowlist using each record's license metadata. The consolidated `common-pile/comma_v0.1_training_dataset` has only a `text` column (checked 2026-12-30), so it **cannot be license-filtered per document**. Use it only for sources whose license is uniform and Tier 1 for the whole source, and say so in the manifest. Exclude `data_provenance_initiative` (it mixes third-party task datasets and benchmark data). Exclude `cccc` from Tier 1, because its licensing is verified per domain, not per document. Credit EleutherAI and the Common Pile contributors. |
+| **SFT (default)** | `OpenAssistant/oasst1`, `OpenAssistant/oasst2` | Apache-2.0 | Human-written conversations. Credit LAION / OpenAssistant contributors, and keep the Apache-2.0 notice in any weights release. |
+| **V1 rehearsal only (legacy)** | `roneneldan/TinyStories` | CDLA-Sharing-1.0 | Used for the released 30M rehearsal model. CDLA-Sharing-1.0 §3.5 places no restrictions on publishing *Results* (trained models). The stories were generated by GPT-3.5/GPT-4, so **do not use TinyStories for V2**. Never redistribute the raw stories. |
+
+Observed license metadata (checked 2026-12-30, first rows only):
+
+| Source | License field | Observed values |
+| :--- | :--- | :--- |
+| `stackexchange_filtered` | `metadata.license` | CC-BY-SA 3.0/4.0 (Tier 2) |
+| `peS2o_filtered` | `metadata.oa_license` | `CCBY` |
+| `doab_filtered` | `metadata.license` | `"Crea…"` (Creative Commons; the version must be parsed) |
+| `cccc_filtered` | — | No per-document license field; only URLs |
+
+Every source must be re-checked by the shard builder before use.
+
+---
+
+## Weights Release Rules
+
+1. The weights license must be **no less restrictive than the strictest training license.**
+   - Tier 1 + OASST: **Apache-2.0**, with a model card crediting Common Pile, OASST, and the license allowlist used.
+   - Any Tier 2 (CC-BY-SA) document in training: **CC-BY-SA-4.0** for the weights.
+2. The model card lists every dataset, its license, and the manifest hash. It states that no dataset text is included.
+3. Before release, run a memorization check: sample completions from held-out prefixes, plus exact-match checks against training text. Use a neutral model name, and do not call the released weights `Llama-*` or `GPT-*`.
+4. The tokenizer is trained only on data allowed in the same run.
+
+---
+
+## Disallowed Sources
+
+- **Not openly licensed:**
+  - FineWeb / FineWeb-Edu, DCLM, C4, RefinedWeb, and other Common Crawl dumps. ODC-By covers the compilation, not the web pages.
+  - Shadow libraries (Books3, LibGen, Z-Library), scraped paywalled sites, commercial textbooks or PDFs. This includes any locally owned books such as `research/Build-a-large-language-models.pdf`, which must never be committed, quoted at length, or used as training data.
+  - Non-commercial or no-derivatives datasets (e.g., Alpaca).
+- **Generated by another model:** ShareGPT, SmolTalk, Magpie, UltraChat, Cosmopedia, and other synthetic text generated by other models. Their output terms vary and copyright status is unsettled. New SFT data must be human-written under a Tier 1 license or **generated programmatically by our own code** from Tier 1 text (e.g., corrupt→correct grammar pairs, templated extraction records).
+- **Benchmark test sets** in any training mix (contamination, and often incompatible licenses).
+
+Adding any dataset not listed here requires explicit user approval and a new row in this file.

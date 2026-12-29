@@ -30,7 +30,7 @@ def test_split_is_stable_by_id_before_tokenization():
         is_val_doc("a", val_fraction=-0.1, seed=42)
 
 
-@pytest.mark.parametrize("preset", ["common_pile", "tinystories", "fineweb_edu"])
+@pytest.mark.parametrize("preset", ["common_pile", "tinystories"])
 def test_hf_always_streams_and_honors_limit(monkeypatch, preset):
     def load_dataset(name, **kwargs):
         assert name == DATASET_PRESETS[preset]
