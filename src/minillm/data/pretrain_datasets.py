@@ -11,7 +11,6 @@ from pathlib import Path
 DATASET_PRESETS = {
     "common_pile": "common-pile/comma_v0.1_training_dataset",
     "tinystories": "roneneldan/TinyStories",
-    "fineweb_edu": "HuggingFaceFW/fineweb-edu",
 }
 
 

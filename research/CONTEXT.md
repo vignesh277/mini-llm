@@ -1,6 +1,6 @@
-# Mini-LLM Project Research Context (Distilled from All 30 Papers: 2015 → Nov 2026)
+# Mini-LLM Project Research Context (Distilled from All 37 Papers: 2015 → Nov 2026)
 
-> **Purpose:** This is the engineering & learning knowledge base distilled from reading every PDF in [`research/`](./README.md) (`01` through `30`). Future sessions for **Stages 2–6** and **Beyond Stage 6** should use this file as the architectural, training, and hyperparameter reference for our **1M–125M Colab Pro (200 CU)** Mini-LLM build.
+> **Purpose:** This is the engineering & learning knowledge base distilled from reading every PDF in [`research/`](./README.md) (`01` through `30`, plus the seven `v2_*` supplement papers; the V2 design review is §5). Future sessions for **Stages 2–6** and **Beyond Stage 6** should use this file as the architectural, training, and hyperparameter reference for our **1M–125M Colab Pro (200 CU)** Mini-LLM build.
 >
 > **Status of these notes:** They are **starting hypotheses taken from papers, not results we have measured.** Most of the cited numbers come from models trained with far more data and compute than ours. Real observed runs are logged in [`MEASUREMENTS.md`](./MEASUREMENTS.md) — when experiments disagree with a paper hypothesis here, trust the measurement.
 
@@ -217,3 +217,129 @@ Reading all 30 papers also clarifies what to **intentionally skip** in Stages 1�
 - **Skip giant vocabularies (128K–262K):** They swallow 100M–300M+ parameters before layer 1 even starts (`16`, `20`, `28`). Keep vocab `4K–10K` (Stage 4) and `16K–32K` (Stage 5).
 - **Skip MoE (256 experts), FP8 custom kernels, and sparse attention (DSA / SWA) in Stages 3–5:** At `<=2K` context and `<=125M` params on a single GPU, dense GQA + PyTorch SDPA (`bf16`) is faster, simpler, and higher quality (`17`, `22`, `25`, `27`).
 - **Skip pure RLHF / pure RL-Zero at ~125M:** Multi-model PPO and pure RL self-evolution require strong large base models (`14`, `18`, `23`). Capacity-matched **Stage 6 SFT** on a large filtered chat dataset is the part worth doing at our scale.
+
+---
+
+## 5. MiniLLM V2 Design Review (All 37 Papers, 2026-12-30)
+
+> **Status:** Paper-grounded **proposal**, not a measured result. Every V2 throughput, token, and CU figure below is an estimate `(est.)` until a pilot lands in [`MEASUREMENTS.md`](./MEASUREMENTS.md). Paper numbers are cited as `(NN §/Table)`; `v2:` marks the supplement papers (`v2:L20`, `v2:Muon`, `v2:Gated`, `v2:Canon`, `v2:Anat`, `v2:CP` = Common Pile, `v2:IFEval`). The stray local `Build-a-large-language-models.pdf` is not part of the library and was not used.
+
+### 5.1 Bottom Line
+
+1. **Size: ~125M dense, ~4–6B tokens (est.).** Chinchilla's parametric fit (`12` Eq. 10) puts the loss basin at ~3e18 FLOPs flat between ~90M and ~180M (our arithmetic; 125M/4B ≈ 3.249 vs 250M/2B ≈ 3.279). 250M only makes sense if the pilot proves ≥5B tokens are affordable *for it*. 500M/1B would be badly undertrained.
+2. **The current core is already modern; keep it.** Pre-RMSNorm, QK-Norm, RoPE θ=10k, GQA, SwiGLU (8/3·d), tied embeddings, no dropout, and SDPA match Qwen3 ≤4B (`21` §2), Gemma 3/4 (`20`, `28`), Olmo 3 (`23`), and L20-Edu-135M (`v2:L20` Table 1). No paper here shows a better dense core at our scale.
+3. **Two architecture add-ons worth testing, the rest skipped:** gated attention (`v2:Gated`) and Block Attention Residuals (`26`). Everything else (MLA, MoE, MTP, DSA, sliding window, KV sharing, mHC, Mamba-3/hybrids, Canon, MemOnce) is skipped for V2; reasons in §5.3.
+4. **Most of the gains are in data, schedule, and evaluation:** a reweighted Common Pile mix, a WSD cooldown on the highest-quality subset with checkpoint averaging, context-grounded task SFT, and a deterministic task eval built *before* SFT.
+5. **Expectation calibration:** L20-Edu-135M, one GPU and **13B** tokens, reached a six-task mean of `0.4150` (OPT-125M level, below SmolLM2-135M's `0.4917` on 2T) (`v2:L20` Table 5). The closest clean reference is a 146M Transformer on ~10.9B FineWeb-Edu tokens (avg `0.4904`, val PPL `12.65`) (`30` Table 11). V2's usefulness will come from **narrow, context-grounded SFT**, not from world knowledge.
+
+### 5.2 Defect Found During Review — Fix Before Any Muon Run
+
+`src/minillm/training/optimizer.py` implements Moonshot's update `W ← W − η(0.2·O·√max(A,B) + λW)` correctly (`v2:Muon` Eq. 4). That scaling exists **so Muon can "directly reuse the learning rate and weight decay tuned for AdamW"** (`v2:Muon` §2.2). But `TrainConfig.muon_lr = 2e-2` is Keller Jordan's LR, which belongs to a different scaling convention. Result: Muon updates are **~33× larger** than AdamW's (`0.02` vs `6e-4`), and decoupled weight decay is ~33× stronger. V1 used AdamW, so no measured run was affected.
+- **Fix:** default `muon_lr = peak_lr` (or remove the separate LR), and add a unit test asserting Muon update RMS ≈ `0.2 · lr`.
+- **Also from `v2:Muon`:**
+  - Keep GQA `w_k`/`w_v` as whole matrices; per-KV-head orthogonalization caused instability (§2.2).
+  - SFT with the **same optimizer** as pretraining. Muon-pretrain → AdamW-SFT gave the worst MMLU (`50.2` vs `55.7` Muon/Muon, Table 6). `sft.py` currently always uses AdamW.
+  - Evidence floor: Muon's ~`0.52×` FLOPs claim (Fig. 1) was measured only at **≥399M** non-embedding params. Muon is an A/B candidate for us, not a default.
+
+### 5.3 Architecture Verdicts
+
+| Component | Verdict | Evidence (and its scale) |
+| :--- | :--- | :--- |
+| Pre-RMSNorm (fp32 variance), QK-Norm, RoPE θ=10k, SwiGLU 8/3·d, no dropout, tied emb, GQA, SDPA | **Keep** | `05`, `06` Table 1 (`1.944` vs `1.997` log-PPL), `07`, `09`, `21` §2 (ties ≤4B), `20` (QK-norm replaced soft-cap), `v2:L20` |
+| **Gated attention** (G1: `Y ⊙ σ(X_norm W_θ)` on each head's SDPA output, before `w_o`) | **Adopt if pilot shows no regression.** Head-wise (≈`147K` params total) by default; elementwise (+~`9.4M` params, ~+7.5% FLOPs, est.) only if it wins | `v2:Gated` Table 1 (15A2B MoE: PPL `6.026 → 5.761` elementwise, `5.792` head-wise), Table 2 (1.7B dense: `7.499 → 7.404`; 48L at LR `8e-3` baseline diverged, gated `7.078`), first-token attention `0.467 → 0.048`. **No result below 1.7B.** SDPA kernel untouched |
+| **Block AttnRes** (zero-init pseudo-query per sub-layer, softmax over RMSNorm'd block outputs, ~8 blocks) | **Primary A/B.** Adopt only if tokens/s and VRAM stay within ~5% under `torch.compile` | `26` Table 2: **194M** active / 38.7B tok val loss `1.931 → 1.909`; ~`1.25×` compute-equivalent (Fig. 4); zero-init required. MoE + 8K ctx + Muon setting; re-check our `1/√(2L)` residual init |
+| Shape: 16L × d768 (12Q/4KV, hd64, ff2048) vs 24L × d640 (10Q/2KV, ff1728) | **Default 16L × d768**; deeper only if it wins on tokens/s-adjusted val BPB | No paper ablates shape at ~125M. `v2:L20`'s 30×576 is convention, not ablation. `26` Fig. 7 puts the AttnRes optimum near `d/L_b ≈ 45` (16×768 ≈ 48). Wider runs better on GPU |
+| Vocab 32,768 tied | **Keep** (~20% of params at d768) | `v2:CP` used 64K; `16`/`20`/`28` vocabularies are too costly at 125M. Measure bytes/token for 16K vs 32K on our narrow-task text |
+| Context 1024 → 2048 | **1024 for the main run, 2048 in the cooldown** (θ=10k is fine at 2K) | Short-ctx-then-extend pattern: `21` §3.2, `25` §2.3. Context-QA / JSON prompts need >1K |
+| Chunked LM-head + CE loss | **Adopt** (memory; verify parity vs unchunked) | `25` §2.4.1 |
+| z-loss `1e-5` | Optional, cheap | `23` Table 33 |
+| Sandwich (pre+post) norm | Skip (no ablation anywhere) | `20`/`28` use it, `21` does not |
+| Canon layers | Skip for V2: gain within seed noise at 1.3B/100B; breaks intra-document masking without extra work | `v2:Canon` Table 1, §App. C.1 |
+| mHC | Skip: matched by Block AttnRes at ~6× less memory traffic; needs fused kernels | `24` Table 2; `26` Table 2 |
+| Mamba-3 / hybrids, GDN, MemOnce | Skip: 180M gain small (PPL `16.89 → 16.59`) on 100B tokens vs an untuned baseline; **slower prefill at 2K** (`1.08 s` vs `2.02 s`); custom Triton/TileLang/CuTe kernels | `27` Tables 3, 7; `30` |
+| MTP, MLA, DSA, sliding-window / local-global, KV sharing, V=K | Skip: no loss gain (`17` Table 4 Pile BPB `0.729 → 0.729`), Moonlight saw no MTP benefit (`v2:Muon` App. C), or long-context-only benefits | `17`, `20` Figs. 3–5, `22`, `28` |
+| Growth Training / layer surgery | Skip (10-sentence PPL, single seed, memorization-level loss) | `v2:Anat` |
+
+### 5.4 Pretraining Recipe (Proposal)
+
+- **Optimizer:**
+  - **AdamW** `(0.9, 0.95)`, `eps=1e-8`, `wd=0.1` on hidden 2D weights only, clip `1.0`.
+  - Peak LR: sweep `{6e-4, 1e-3, 2e-3}`. L20-Edu-135M used `4e-4` at a 528K-token batch (`v2:L20` Table 2). SmolLM2-135M's `3e-3` (`19` §6) belongs to a 2T-token run, so treat it as an upper bound. `v2:Muon` Table 9's fitted rule extrapolates to ~`1.1e-3` (our arithmetic; outside its fit range).
+  - **Muon-fixed** is the A/B challenger.
+- **Batch:** ~`0.25–0.5M` tokens per step via grad accumulation (`v2:L20`: 528,384; `v2:Muon` Table 9 extrapolation ≈ 0.24–0.34M).
+- **Schedule:**
+  - **WSD** with warmup ~1–2% of steps, stable phase, and **20% linear cooldown to 0** (`19` §6; `v2:CP` §4.4).
+  - Fix the decay horizon before the cooldown starts: overshooting a schedule by >25% hurts (`12` Fig. A1).
+  - Use WSD **branch-off cooldowns** for cheap mid-run evaluations (`29` Fig. 3).
+- **Cooldown data:** switch to the high-quality mix (§5.5) and **average ~10 evenly spaced cooldown checkpoints** (`v2:CP` §4.4; `16` Polyak averaging). Annealing helps small models more than large ones: Llama 3's 8B gained `+24.0%` GSM8k, while the 405B's gain was "negligible" (`16` §3.1.3).
+- **Precision/speed:** `bf16` autocast, `torch.compile`, SDPA `is_causal=True` fast path. L20 reached `38,541` tok/s at 135M on one 48 GB L20 with this stack (`v2:L20` Table 4).
+- **Logging:**
+  - Per-source val BPB.
+  - Update RMS per optimizer group.
+  - Max attention logit: Muon pushed logits above 100 early (`v2:Muon`), and QK-norm should bound that (inference).
+  - Grad norm and tok/s.
+
+### 5.5 Data & Tokenizer (Proposal)
+
+- **Corpus: Common Pile v0.1, license-filtered per document** (Tier 1 allowlist in `DATA_LICENSES.md`: public domain, CC0, CC-BY, permissive code; CC-BY-SA only if the user opts in, in which case the weights become CC-BY-SA-4.0). Use the per-source `common-pile/<source>_filtered` datasets, because the consolidated `comma_v0.1_training_dataset` has no license column. Within that, **reweight toward everyday English and Q&A.**
+  - Comma's own mix is ~27% peS2o, ~19% code, ~9% legal/patent/government (`v2:CP` Table 7). That suits science, not our tasks.
+  - Upweight the Tier 1 parts of DOAB/PressBooks/LibreTexts/OER, peS2o/PubMed CC-BY papers, CC-YouTube/Hansard (spoken register), public-domain books, and permissively licensed Stack V2 for structure. Wikimedia and StackExchange are CC-BY-SA (Tier 2, opt-in). CCCC lacks per-document licenses and is excluded from Tier 1.
+  - Drop USPTO/USGPO/BHL/LoC. At 4–6B tokens no major source exceeds one epoch.
+  - **Check on the HF card first** that a per-source column exists.
+- **Exclude Comma's DPI subset from pretraining.** It contains SQuAD, NQ, CoQA, DROP, HotpotQA, Winogrande, GSM8K, Dolly, HH-RLHF (`v2:CP` Table 1), which would contaminate our evals.
+- **Known quality gap (accepted):** at 1.7B/28B tokens, Comma averages `40.8` vs FineWeb `43.7`, mostly commonsense (HellaSwag `39.9` vs `48.2`, PIQA `65.8` vs `73.4`) (`v2:CP` Table 9). FineWeb/FineWeb-Edu are **disallowed** (user decision 2026-12-30: legal safety first). Tier 1-only filtering will widen this gap; measure it with per-source val BPB rather than guessing.
+- **Cooldown mix:** adapt `v2:CP` Table 8 (DOAB, peS2o, Stack V2, OER/LibreTexts), keeping only documents that pass the license tier in use (Wikimedia/StackExchange only under Tier 2; no CCCC). Optionally add plain-text (no chat special tokens) instruction/QA data from approved sources only. Chat special tokens in midtraining drove Olmo's GSM8K `49.43 → 0` (`23` §3.5.4); instruction data in midtraining raised its base average `48.8 → 50.7` (`23` Table 10).
+- **Dedup/decontamination:**
+  - Comma is already globally fuzzy-deduped (`v2:CP` §4.1). Global dedup can hurt (`13` §3.4), so don't over-dedup.
+  - Decontaminate every eval and SFT-val set against pretraining shards with 8-gram matching (`04` §4; `23`: 8-gram at 0.5 overlap).
+- **Tokenizer:**
+  - 32,768 byte-level BPE trained on the **train split of the V2 mix** (not the raw Comma mix). Keep the current pre-tokenization regex and single-digit splitting (`10`). No normalization (`v2:CP` §4.4).
+  - Reserve ~8–16 `<|reserved_k|>` special tokens (for context/tool roles) so SFT never resizes the vocab.
+
+### 5.6 Post-Training & Evaluation (Proposal)
+
+- **Pick capabilities that live in the context, not in memorized facts:** grammar correction, rewriting under constraints, extraction to JSON, context-grounded QA (with unanswerable items), and label classification. LIMA's Superficial Alignment Hypothesis (`15` §2) and V1's behaviour both say SFT adds format, not knowledge.
+- **SFT data:**
+  - Size: thousands to tens of thousands of diverse, quality-filtered examples. LIMA quality filtering gave +0.5 on a 6-point scale; 2K → 32K examples plateaued at 7B (`15` §5).
+  - Seed dozens or more examples per output format (`15` §6, App. E).
+  - Task-specific constraint/rewrite/summarize data moved SmolLM2's IFEval `35.49 → 48.16` (`19` Table 10).
+  - Use only human-written Tier 1 data (OASST, Apache-2.0) plus **data our own code generates programmatically** from Tier 1 text, for example corrupt→correct pairs and templated extraction records.
+  - Outputs of other models are disallowed (`DATA_LICENSES.md`).
+- **SFT recipe:**
+  - Assistant-only loss, already built. Also mask erroneous segments (`25` §3.1).
+  - Build examples from token IDs; never re-tokenize rendered text (`25` §4.1.2).
+  - One mixed-task run, not sequential tasks (`22` §3).
+  - Mix 5–10% pretraining tokens back in (`14` App. C.3).
+  - LR sweep `{3e-5, 1e-4, 3e-4}`; R1 used `1e-4` at 1.5B (`18` Table 6). Run 2–5 epochs.
+  - **Choose checkpoints with the task eval, not val loss**: val loss rises while quality improves (`14` §3.5, `15` App. B).
+  - Use the same optimizer as pretraining (§5.2).
+  - Optional: base↔SFT weight interpolation as a regression gate (`v2:L20` Table 7, α=`0.875`; tiny effect).
+- **No PPO/GRPO/reward models at 125M.** GRPO lowered L20-135M's GSM8K `1.82% → 1.59%` (`v2:L20` Table 8). RL on a 7B dense model "consistently failed" (`18` §G.1). At most, run one round of **rule-verified rejection-sampling SFT**: JSON parses, label in set, exact match (`18` §B.3.3). DPO with delta-learning pairs is deferred (`23` Table 21).
+- **Eval suite, built before SFT:**
+  - Deterministic, IFEval-style checkers (`v2:IFEval` §2), greedy decoding, ~600 items: grammar 100, rewrite 80, JSON 120, context-QA 120 (20% unanswerable), classification 80, format compliance 100.
+  - Report prompt- and instruction-level **strict + loose** scores.
+  - Keep a separate 50–100 item dev split for checkpoint selection. Split by source document *before* generating items. Report the with- vs without-context QA delta (`30` Table 13).
+- **Base-model signal:**
+  - Per-source val BPB, plus **gold-answer BPB** on task prompts (Olmo "Base Easy", which gives signal at 190M; `23` §3.3).
+  - At ~150M, zero-shot accuracy averages differ by ≤~0.01 and several tasks sit near chance (`30` Table 11), so A/B decisions use BPB, not benchmark averages.
+
+### 5.7 Proposed 198.55 CU Plan (all CU figures est.)
+
+| Phase | Work | Hardware | CU (est.) | Gate to proceed |
+| :--- | :--- | :--- | ---: | :--- |
+| 0 | Fix Muon LR (§5.2), add head-wise gate + Block AttnRes behind config flags, chunked CE, eval-suite scaffolding, tests (SDPA parity, causal isolation, step-0 ≈ `ln V`, AttnRes zero-init ≡ uniform average) | Local CPU | 0 | `pytest` green; `--smoke` < 60 s |
+| 1 | Tokenizer (16K vs 32K bytes/token check), per-source Comma shards, held-out val, decontamination | Colab CPU / local | 3–5 | Manifest + checksums |
+| 2 | 125M throughput benchmark on L4 / A100 / G4 (end-to-end tokens/CU incl. compile) | GPU | 3 | Pick the GPU; fix the token budget |
+| 3 | Ablations at 30M–60M, ~200–250M tokens each: AdamW LR ×3, Muon-fixed ×2, baseline vs +gate vs +gate+AttnRes | L4 | ~20 | Adopt an add-on only if val BPB improves ≥~0.5% at ≤5% tok/s cost |
+| 4 | 125M pilot (~300M tokens) with the chosen config | Best GPU | ~5 | No spikes, loss tracks pilot, VRAM headroom |
+| 5 | Main pretrain + cooldown + checkpoint averaging | Best GPU | ~130 | Loss/BPB on track at each eval |
+| 6 | SFT sweep + rejection-sampling round + final eval | GPU | ~15 | Task-eval dev split |
+| — | Reserve | — | ~17 | — |
+
+**Token budget (est., to be replaced by Phase 2):** our 26.7M run achieved ~20 TFLOP/s on the L4 (96K tok/s × ~0.21 GFLOP/token). At 125M (~0.9 GFLOP/token incl. attention), that gives ~22–39K tok/s depending on utilization, ≈ 29–51M tokens/CU at 2.73 CU/hr. That works out to **~4–6.5B tokens** for ~130 CU on the L4.
+
+### 5.8 Open Decisions for the User
+
+1. ~~Data licensing~~ **Decided 2026-12-30:** legal safety first. No FineWeb/ODC-By web dumps and no other-model outputs; per-document license filtering.
+2. **CC-BY-SA opt-in:** include Wikimedia/StackExchange (better data; weights must then be CC-BY-SA-4.0) or stay Tier 1 only (weights Apache-2.0)?
+3. **New dependencies:** none are required by this plan. Experiment tracking (W&B) or `lm-eval-harness` would need approval.
