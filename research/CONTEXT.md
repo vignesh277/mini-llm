@@ -1,6 +1,17 @@
 # Mini-LLM Project Research Context (Distilled from All 30 Papers: 2015 → Nov 2026)
 
-> **Purpose:** This is the permanent engineering & learning knowledge base distilled from reading every PDF in [`research/`](./README.md) (`01` through `30`). Future sessions for **Stages 2–6** and **Beyond Stage 6** should treat this file as the authoritative architectural, training, and hyperparameter reference for our **1M–125M Colab Pro (200 CU)** Mini-LLM build.
+> **Purpose:** This is the engineering & learning knowledge base distilled from reading every PDF in [`research/`](./README.md) (`01` through `30`). Future sessions for **Stages 2–6** and **Beyond Stage 6** should use this file as the architectural, training, and hyperparameter reference for our **1M–125M Colab Pro (200 CU)** Mini-LLM build.
+>
+> **Status of these notes:** They are **starting hypotheses taken from papers, not results we have measured.** Most of the cited numbers come from models trained with far more data and compute than ours. Only Stage 1 is built so far. When our own experiments disagree with a number here, trust the experiment and update this file.
+
+---
+
+## 0. Project Goal & Realistic Expectations
+
+- **Goal:** Learn how an LLM works by building every part by hand, well enough to explain each design choice in an interview and to state truthfully that we built and trained an LLM from scratch. A weak final model is acceptable; a model we cannot explain is not.
+- **Scale gap:** Our Stage 5 budget is **~2.5B tokens**. SmolLM2-135M (`19`), the closest published model, was trained on **2T tokens** — about 800× more. Expect fluent text and a chat model that stays roughly on topic but is frequently wrong on facts and reasoning.
+- **Consequence for every stage:** Prefer the simple, well-understood option over the clever one. Recipes built for large, strong base models (e.g. LIMA's 1,000-example fine-tune on a 65B model, `15`) do **not** transfer to 125M unchanged.
+- **Compute figures are estimates.** The CU numbers in the stage headings have not been measured. Stage 4 must record tokens/second so the Stage 5 budget is based on a real number.
 
 ---
 
@@ -31,10 +42,27 @@ Every design choice below is grounded directly in our 30 papers and tailored to 
   - **Stage 3–4 (TinyStories, ~1M–50M):** Use **`vocab_size = 4,096 – 10,000`** (`11` TinyStories used 10K).
   - **Stage 5 (FineWeb-Edu, ~125M):** Use **`vocab_size = 16,384 – 32,768`** (`30` used 32K for 400M; keeps embedding params compact while maintaining good compression).
 - **Speed & diagnostics:** Train on a word/chunk frequency dictionary with incremental pair-count updates (`01` Sec. 3.2), verify lossless round-trip `decode(encode(text)) == text`, and track **characters-per-token compression** (`16`: Llama 2 = `3.17`, Llama 3 = `3.94`).
+- **The from-scratch tokenizer is for learning; a fast one does the heavy lifting:**
+  - A pure-Python BPE encoder is fine for Tiny Shakespeare and TinyStories samples, but far too slow for the Stage 5 corpus (2.5B tokens is roughly 10 GB of text).
+  - Train the same byte-level BPE with a fast library (e.g. Hugging Face `tokenizers`) and **check that both produce identical token IDs** on a test text. That check is the proof our implementation is correct.
+  - Use the fast tokenizer to encode the Stage 4 and Stage 5 datasets.
 
 ---
 
-### Stage 3 — Self-Attention & Baby GPT (~1–5M params, Colab T4, ~1–2 CU)
+### Stage 3A — From Lookup Table to Neural Net: MLP Character LM (CPU, ~0 CU)
+*Not from the 30 papers — this is the missing step between Stage 1's bigram table and attention (in the spirit of Karpathy's `makemore` MLP lesson).*
+
+- **Why this step exists:** Stage 1's model is a single lookup table with a context of one character. Attention makes little sense until we have seen embeddings, a hidden layer, and a context longer than one token.
+- **What to build:** Embed each of the last `N` characters (e.g. `N = 3–8`, embedding dim `10–32`), concatenate, pass through one or two hidden layers (`tanh` or `relu`), and predict the next character.
+  - Train a tiny version with our own `Value` autograd (it already has `tanh` and `relu`, so far unused), then the real version in PyTorch.
+- **Concepts to nail here, because every later stage assumes them:**
+  - **Train / validation split** and what a gap between the two losses means (overfitting).
+  - **Weight initialization:** check that step-0 loss is near `ln(vocab_size)`; see what a bad init does to it.
+  - **Why this design hits a wall:** parameters grow with context length and each position is treated separately — the motivation for attention in Stage 3B.
+
+---
+
+### Stage 3B — Self-Attention & Baby GPT (~1–5M params, Colab T4, ~1–2 CU)
 *Grounded in: `02` Transformer, `03` AdamW, `04` GPT-2, `11` TinyStories*
 
 - **Decoder-only Pre-Norm layout:** Put `LayerNorm` at the **input** of Attention and MLP sub-blocks + one final `LayerNorm` before the LM head (`04`). Never skip normalization (`05`: unnormalized Transformers completely fail to converge).
@@ -67,6 +95,10 @@ Every design choice below is grounded directly in our 30 papers and tailored to 
 - **Evaluation (`11`, `23`):**
   - Track **Bits-Per-Byte (`BPB = NLL / UTF-8 bytes`)** (`23`) so perplexity stays directly comparable even if you change tokenizer vocab size!
   - Run **50 fixed story prompts** at `temp=0.0` (determinism) & `temp=0.8` (diversity) + quick n-gram overlap against training stories to verify genuine generation vs. memorization (`11`).
+- **Stage 4 is also the rehearsal for Stage 5 — do these here, where mistakes are cheap:**
+  - **Measure throughput:** record tokens/second on the L4 and the A100 with `bf16` + `torch.compile()`. Stage 5's token budget and CU cost are computed from this number, not from the estimates in this file.
+  - **Sweep the learning rate:** try a few peak values (e.g. `3e-4`, `1e-3`, `3e-3`) on short runs. The `3e-3` from SmolLM2 (`19`) was used with a very large batch and 2T tokens; it may not be right for us.
+  - **Build the Stage 5 plumbing now:** pre-tokenized shards, a training script (not notebook cells) that saves and resumes checkpoints, and a validation-loss log.
 
 ---
 
@@ -79,10 +111,19 @@ Every design choice below is grounded directly in our 30 papers and tailored to 
   - Chinchilla compute-optimal rule (`12`): `D_opt ≈ 20 × N` → for `125M`, **`~2.5B tokens`** (`C ≈ 6ND ≈ 1.88e18 FLOPs`).
   - SmolLM2-135M (`19`) proved small models keep gaining far beyond Chinchilla when trained on **single-stage, classifier-filtered high-quality data** (like **FineWeb-Edu**, which gives ~10× token efficiency on knowledge benchmarks over raw web text in `13`!).
   - **Keep pretraining data pure:** Exclude chat/QA dumps during Stage 5 (`23` Olmo 3) and avoid repeating any slice more than ~4–5 epochs (`19`, `23`).
+  - **Keep the scale gap in mind:** SmolLM2-135M's results come from **2T tokens** (`19`); ours come from ~2.5B. Its recipe is a good starting point, not a promise of similar quality.
+- **Data pipeline — tokenize once, never during training:**
+  - Do **not** stream and tokenize FineWeb-Edu on the fly; the Colab CPU cannot keep an A100 fed.
+  - Run a one-time job with the fast tokenizer (Stage 2) that writes token IDs as **`uint16` shards** (any vocab up to 65,536 fits; 2.5B tokens is about 5 GB) to Google Drive, plus a small held-out validation shard.
+  - Load shards with `np.memmap` and sample random windows of `seq_len + 1` tokens.
+- **Resumable training — assume Colab will disconnect:**
+  - Training is a script, started from a notebook cell, that can be re-run with the same command and pick up where it stopped.
+  - Each checkpoint saves model weights, optimizer state, step count, and the LR-schedule position. Write to a temporary file first, then rename, so a disconnect mid-save cannot corrupt the latest checkpoint.
+  - Log train loss, validation loss, and tokens/second to a file on Drive.
 - **The Colab Pro Killer Upgrade — Warmup-Stable-Decay (WSD) LR Schedule (`19` SmolLM2):**
   - Instead of locking yourself into a fixed-length cosine schedule upfront, use **WSD**:
     1. **Warmup:** ~500–2,000 steps linear ramp up to peak LR.
-    2. **Stable:** Hold constant peak LR (small ~125M models tolerate & benefit from a higher peak LR: **`1e-3` to `3e-3`**, per SmolLM2-135M `19` vs. `3e-4` for 8B!). Checkpoint to Google Drive every N steps.
+    2. **Stable:** Hold constant peak LR. SmolLM2-135M (`19`) used **`3e-3`** (vs. `5e-4` for its 1.7B model), so small models can tolerate a higher peak — but use the value our **Stage 4 sweep** picked, not this one on faith. Checkpoint to Google Drive every N steps.
     3. **Decay (Cooldown):** Whenever you're ready to spend your last **15–20%** of Colab CU budget, linearly decay LR to `0` (optionally on the cleanest subset + checkpoint/Polyak averaging, `16`, `19`) for a sharp final loss drop!
 - **Proven optimizer defaults (`13`, `16`, `17`, `19`):**
   - `AdamW(betas=(0.9, 0.95), eps=1e-8, weight_decay=0.1)` (decay `weight_decay` proportionally with LR or omit on norms/embeddings), `grad_clip = 1.0`, `bf16` forward/backward with **FP32 gradient accumulation** across micro-batches.
@@ -98,11 +139,13 @@ Every design choice below is grounded directly in our 30 papers and tailored to 
   - Prepend `[BOS]` cleanly via tokenizer flags (`20`), and stop inference on the **turn-end token**, not raw pretraining `<eos>`.
 - **Assistant-only loss masking (`16`, `25`):**
   - Set target labels to `ignore_index = -100` for system/user prompt tokens so cross-entropy loss trains **only** on assistant response tokens (and mask erroneous intermediate turns if doing multi-turn error recovery, `25`).
-- **Curate for capacity, not raw volume (`14`, `15`, `19`):**
-  - LIMA (`15`) & InstructGPT (`14`): ~1,000–5,000 diverse, clean, stylistically uniform examples beat 1M noisy/repetitive examples (and include **30+ multi-turn dialogues** to unlock conversation memory!).
-  - **Capacity matching (`19` SmolLM2-135M):** Explicitly filter out ultra-complex tasks (multi-step tool-calling, long hard math proofs) that overwhelm a ~125M model so it learns crisp, reliable conversational helpfulness.
-- **SFT Training & Checkpoint Selection (`14`, `15`):**
-  - Re-enable **residual dropout (`0.1–0.2`)** (`14`, `15`; LIMA ramps `0.0 -> 0.2` across layers), cosine LR decay (`~1e-5` to `3e-4`), `2–5+` epochs.
+- **Use a large, filtered chat dataset — a small curated set is not enough at 125M (`15`, `19`):**
+  - **Do not apply LIMA's "1,000 examples" result here.** LIMA (`15`) fine-tuned a **65B** model that already knew how to do almost everything; the small set only taught it the response style. The paper itself notes its 7B model needed at least 2,000 examples for stability. A 125M model trained on 2.5B tokens has far less to draw on, so it must learn much more from the chat data itself.
+  - **Follow the closest real parallel:** SmolLM2 (`19`) fine-tuned on **SmolTalk (1.1M instruction-response pairs)** for 2 epochs at `lr = 3e-4`; the 135M model used a **filtered** version of it. Plan on a chat dataset of that kind (hundreds of thousands of conversations), not a few thousand.
+  - **Capacity matching (`19` SmolLM2-135M):** Filter out tasks that overwhelm a ~125M model (function calling, hard multi-step examples) so it learns short, simple conversational answers.
+  - **What still carries over from LIMA / InstructGPT (`14`, `15`):** quality and consistent style matter, include multi-turn dialogues, and use a dedicated end-of-turn token.
+- **SFT Training & Checkpoint Selection (`14`, `15`, `19`):**
+  - Start from SmolLM2's setting (`lr ≈ 3e-4`, 2 epochs) and adjust. Optionally add **residual dropout** (LIMA ramps it from `0.0` at the bottom layer to `0.2` at the top for its smaller models); with a large dataset this matters less.
   - **Crucial gotcha (`14`, `15`):** Validation cross-entropy loss often ticks UP after epoch 1 even while real chat quality keeps improving! Always choose the best checkpoint by **inspecting actual generations on a fixed ~50-prompt dev set**.
 - **Decoding & Context Management (`15`, `22`, `25`):**
   - Start with **`temperature = 0.7`, `top_p = 0.9`, `repetition_penalty = 1.2`** (`15`).
@@ -148,11 +191,11 @@ If you want bonus experiments *after* your ~125M Chat Mini-Llama works, these ar
 | `12` | **Chinchilla** *(2022)* | Stage 4–5 | Compute-optimal scaling (`C ≈ 6ND`): scale `N` and `D` equally (`~20 tokens/param`); match cosine horizon to token count; `bf16` compute + `fp32` opt states. |
 | `13` | **FineWeb / FineWeb-Edu** *(2024)* | Stage 5 | Per-snapshot MinHash + heuristic filters + LLM educational classifier (`score >= 3` → 1.3T tokens); ~10× token efficiency on MMLU/ARC vs raw web. |
 | `14` | **InstructGPT** *(2022)* | Stage 6 | Diverse ~13k SFT demos beat 1M NLP tasks; val loss overfits after epoch 1 while quality rises; PPO-ptx mixes pretraining gradients to cut alignment tax. |
-| `15` | **LIMA** *(2023)* | Stage 6 | Superficial Alignment Hypothesis: 1,000 curated examples (+30 multi-turn) align a strong base model; dedicated EOT token; `temp=0.7, top_p=0.9, rep=1.2`. |
+| `15` | **LIMA** *(2023)* | Stage 6 | Superficial Alignment Hypothesis: 1,000 curated examples (+30 multi-turn) align a strong **65B** base model (does not transfer to 125M — see Stage 6); dedicated EOT token; `temp=0.7, top_p=0.9, rep=1.2`. |
 | `16` | **Llama 3** *(2024)* | Stages 2, 4–6 | Dense Transformer + GQA-8 + SwiGLU + RoPE `θ=500k` + doc-boundary masks + FP32 grad accum + LR-to-0 annealing + prompt-masked SFT & `0.2` NLL DPO. |
 | `17` | **DeepSeek-V3** *(2024)* | Beyond 6 / 4–5 | MLA low-rank KV cache (`d_c=512`), aux-loss-free MoE (`256` experts, `±0.001` bias), `D=1` MTP (`λ=0.1–0.3`, 1.8× decode), fine-grained FP8. |
 | `18` | **DeepSeek-R1** *(2025)* | Stage 6 / Beyond | Critic-free GRPO with rule-based accuracy + `<think>/<answer>` rewards unlocks self-reflection; SFT distillation transfers reasoning cleanly to small models. |
-| `19` | **SmolLM2** *(2025)* | Stage 5–6 | **Direct 135M parallel:** GQA + single-stage classifier-filtered data + higher peak LR (`3e-3`) + **WSD schedule** (20% linear decay) + capacity-filtered SFT. |
+| `19` | **SmolLM2** *(2025)* | Stage 5–6 | **Direct 135M parallel (but trained on 2T tokens):** GQA + single-stage classifier-filtered data + higher peak LR (`3e-3`) + **WSD schedule** (20% linear decay) + capacity-filtered SFT. |
 | `20` | **Gemma 3** *(2025)* | Stage 4, 6 | **QK-Norm** + pre/post-RMSNorm + 5:1 local (`sw=1024, θ=10k`) / global (`θ=1M`) attention + logit distillation + strict `<start_of_turn>/<end_of_turn>` + QAT. |
 | `21` | **Qwen3** *(2025)* | Stages 4–6 | Pre-RMSNorm + SwiGLU + RoPE + GQA + **QK-Norm** (no QKV bias, tied embeddings `<=4B`), 3-stage curriculum, unified `/think` & `/no_think`, strong-to-weak distillation. |
 | `22` | **DeepSeek-V3.2** *(2025)* | Beyond 6 | ReLU "lightning indexer" selects top-`2048` KV entries (`O(Lk)` at 128K), stabilized GRPO (unbiased KL, Keep Sampling Mask), >80% context discard-all. |
@@ -172,4 +215,4 @@ If you want bonus experiments *after* your ~125M Chat Mini-Llama works, these ar
 Reading all 30 papers also clarifies what to **intentionally skip** in Stages 1–6 so we don't burn Colab CU or drown in complexity:
 - **Skip giant vocabularies (128K–262K):** They swallow 100M–300M+ parameters before layer 1 even starts (`16`, `20`, `28`). Keep vocab `4K–10K` (Stage 4) and `16K–32K` (Stage 5).
 - **Skip MoE (256 experts), FP8 custom kernels, and sparse attention (DSA / SWA) in Stages 3–5:** At `<=2K` context and `<=125M` params on a single GPU, dense GQA + PyTorch SDPA (`bf16`) is faster, simpler, and higher quality (`17`, `22`, `25`, `27`).
-- **Skip pure RLHF / pure RL-Zero at ~125M:** Multi-model PPO and pure RL self-evolution require strong large base models (`14`, `18`, `23`). Clean, capacity-matched **Stage 6 SFT** delivers 90%+ of the chat leap for a tiny fraction of the compute.
+- **Skip pure RLHF / pure RL-Zero at ~125M:** Multi-model PPO and pure RL self-evolution require strong large base models (`14`, `18`, `23`). Capacity-matched **Stage 6 SFT** on a large filtered chat dataset is the part worth doing at our scale.

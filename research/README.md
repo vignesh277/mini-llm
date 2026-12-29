@@ -21,6 +21,8 @@ A curated collection of **30 foundational & frontier LLM research papers** (2015
 | `03` | [**Decoupled Weight Decay Regularization (AdamW)**](https://arxiv.org/abs/1711.05101) *(Loshchilov & Hutter, 2017)* | The `torch.optim.AdamW` optimizer we use from Stage 1 all the way through Stage 6. |
 
 ### Stage 3: Attention & Baby GPT
+*Stage 3A (the small MLP character model that bridges Stage 1 and attention) has no paper here; it follows Karpathy's `makemore` MLP lesson.*
+
 | # | Paper (Official Link) | Why It Matters Here |
 | :-: | :--- | :--- |
 | `02` | [**Attention Is All You Need**](https://arxiv.org/abs/1706.03762) *(Vaswani et al., 2017)* | The landmark paper that invented the **Transformer** and Scaled Dot-Product Self-Attention (`Q`, `K`, `V`). |
@@ -47,7 +49,7 @@ A curated collection of **30 foundational & frontier LLM research papers** (2015
 | # | Paper (Official Link) | Why It Matters Here |
 | :-: | :--- | :--- |
 | `14` | [**Training language models to follow instructions with human feedback (InstructGPT)**](https://arxiv.org/abs/2203.02155) *(Ouyang et al., 2022)* | The blueprint that turned base autocomplete models into instruction-following assistants (ChatGPT's ancestor). |
-| `15` | [**LIMA: Less Is More for Alignment**](https://arxiv.org/abs/2305.11206) *(Zhou et al., 2023)* | Very readable paper showing that ~1,000 carefully curated chat examples are enough for strong **Stage 6 SFT**. |
+| `15` | [**LIMA: Less Is More for Alignment**](https://arxiv.org/abs/2305.11206) *(Zhou et al., 2023)* | Very readable paper showing that ~1,000 carefully curated chat examples are enough to align a strong **65B** base model. Read it for the concepts; our 125M model needs a much larger chat dataset in **Stage 6** (see `19` SmolLM2). |
 
 ### Beyond Stage 6: Modern Frontier & Small-LLM Advances (2024–2025)
 | # | Paper (Official Link) | Why It Matters Here |
