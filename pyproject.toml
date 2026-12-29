@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mini-llm"
+version = "0.1.0"
+description = "Modern decoder-only LLM built from scratch in PyTorch (fast-track ship-first, MIT licensed)"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+# Note: Do NOT pin `torch` here so Google Colab's preinstalled CUDA PyTorch build
+# is reused without wasting compute units reinstalling PyTorch.
+dependencies = [
+    "numpy>=1.24",
+    "tokenizers>=0.19,<1.0",
+    "datasets>=2.19",
+    "matplotlib>=3.8",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "nbformat>=5.10",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["minillm*", "stage1*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

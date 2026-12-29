@@ -1,94 +1,120 @@
-# Mini-LLM From Scratch (Learn While Building)
+# Mini-LLM From Scratch (Ship First, Master Every Line)
 
-A progressive, hands-on project to learn deep learning and Large Language Models by building a small modern LLM from first principles — starting with zero ML dependencies and scaling up to a ~125M-parameter chat model trained on Colab Pro.
+A modern decoder-only Large Language Model built from first principles in pure PyTorch — zero high-level training wrappers, MIT-licensed code, and a copyright-clean **`Common Pile v0.1` + `OASST1/2`** data track designed for a single **Google AI Pro (200 CU)** Colab GPU.
+
+- **Visual Architecture:** Open [`docs/HLD.html`](docs/HLD.html) for inline SVG diagrams of the end-to-end pipeline, Mini-Llama tensor shapes, intra-document causal masking, WSD schedule, SFT `-100` masking, and 200-CU plan.
+- **Data & Licensing:** See [`DATA_LICENSES.md`](DATA_LICENSES.md) and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+- **Agent Collaboration:** See [`AGENTS.md`](AGENTS.md) and [`changelog/`](changelog/).
+
+---
 
 ## Goal & Honest Expectations
 
-**The goal is understanding, not a competitive model.** Every component (autograd, tokenizer, attention, the modern Llama-style block, the pretraining loop, chat fine-tuning) is written and trained by hand so that each design choice can be explained and defended.
+**The goal is to ship a clean, verifiable modern LLM stack first — and understand every line deeply enough to defend it in an interview.**
 
-What the final model will and won't be:
+- **Architecture (2024–2026 frontier core):** Byte-level BPE (256 UTF-8 bytes, 0 `<UNK>`), Pre-RMSNorm, per-head **QK-Norm**, **RoPE**, **Grouped-Query Attention (GQA)** with FlashAttention (`SDPA`) + explicit-math toggle, bias-free **SwiGLU**, tied embeddings, preallocated **KV-Cache**, intra-document causal masking, **WSD** (Warmup-Stable-Decay) LR schedule, optional **Muon** optimizer, and assistant-only `-100` SFT masking.
+- **Scale reality:** On a 200 CU Colab budget (~2.5B tokens est. at 125M, vs. SmolLM2-135M's 2T tokens), expect fluent English and useful performance on **narrow, verifiable SFT tasks** — not a factually reliable general chatbot.
+- **Compute numbers are estimates `(est.)` until measured live** with `scripts/benchmark_gpu.py` on your account's `L4`, `A100`, or `G4` GPU.
 
-- **Budget:** ~2.5B training tokens on a single Colab A100. For comparison, SmolLM2-135M (the closest published model of this size) was trained on **2 trillion** tokens — roughly 800× more.
-- **Expect:** fluent, grammatical English and a chat model that stays roughly on topic.
-- **Don't expect:** reliable facts, reasoning, or instruction-following. It will often be confidently wrong. That is normal at this scale and does not make the project less valid.
+---
 
-## Learning Roadmap & Compute Budget
+## Fast-Track Stack & Roadmap Status
 
-> **Colab Pro Tip:** Keep your Colab runtime on **CPU** for Stages 1–2 and while debugging code. Only switch to **L4 / A100** when running real training loops in Stages 4–6.
->
-> **Compute numbers below are estimates, not measurements.** Measure tokens/second in Stage 4 before committing to the Stage 5 token budget.
+| Track / Stage | Component | What's Built | Compute (est.) | Status |
+| :---: | :--- | :--- | :--- | :---: |
+| **Stage 1** | **Autograd & Bigram LM** | Zero-dependency pure-Python `Value` autograd + Bigram LM + PyTorch bridge notebook | Local CPU (0 CU) | **Built** |
+| **Fast-Track 1** | **Tokenizer (`minillm.tokenizer`)** | Rust byte-level BPE + pure-Python `EducationalBPE` parity + special-token escaping + SFT chat masking | Local CPU (0 CU) | **Built** |
+| **Fast-Track 2** | **Modern Mini-Llama (`minillm.model`)** | Pre-RMSNorm, QK-Norm, RoPE, GQA, SDPA/explicit toggle, KV-Cache, doc-boundary mask (`tiny`/`30m`/`60m`/`125m`) | Local CPU / GPU | **Built** |
+| **Fast-Track 3** | **Shards & WSD Pretrainer (`minillm.data`, `minillm.training`)** | `uint16` shards + manifest, `Common Pile v0.1` / `TinyStories` streaming, AdamW/Muon + WSD, atomic local→Drive checkpoints, exact BPB | Colab `L4`/`A100`/`G4` (pilot first) | **Built** |
+| **Fast-Track 4** | **SFT, Generation & Colab Launcher (`minillm.inference`, `scripts/`)** | `OASST1/2` tree builder, assistant-masked SFT, KV-cache decode, `tokens/CU` benchmarker, thin Colab notebook | Colab GPU (~5–10 CU) | **Built** |
+| **Deferred** | **Stages 3A & 3B (Optional Deep-Dive)** | Standalone MLP LM & classic GPT-2 attention heatmap lessons (deferred until after shipping) | CPU / `T4` | Deferred |
 
-| Stage | Topic | Core Concepts You Learn | What You Build | Compute Needed (est.) | Status |
-| :---: | :--- | :--- | :--- | :--- | :---: |
-| **1** | **How Neural Networks Learn** | Logits, softmax, cross-entropy loss, numerical gradients, backpropagation (`autograd`), gradient descent, PyTorch tensors | Pure-Python autograd engine + Bigram next-character LM (pure Python & PyTorch) | Local CPU or Colab CPU (~0 CU) | **Built** |
-| **2** | **Tokenization** | Why characters/words fail, UTF-8 bytes, Byte-Pair Encoding (BPE), special tokens | BPE tokenizer trained from scratch, **verified against a fast library** (the fast one is used for the big Stage 5 corpus) | Local CPU or Colab CPU (~0 CU) | Next |
-| **3A** | **From Lookup Table to Neural Net** | Embeddings, multi-token context window, hidden layers, weight initialization, train/validation split, overfitting | Small MLP character LM (first in our own autograd, then PyTorch) | Local CPU or Colab CPU (~0 CU) | Planned |
-| **3B** | **Attention & Baby GPT** | Positional info, Q/K/V self-attention, causal masking, multi-head attention, residuals, LayerNorm | ~1–5M param Transformer trained on text | Colab T4 (~1–2 CU) | Planned |
-| **4** | **Modern LLM (Mini-Llama)** | RMSNorm, RoPE, SwiGLU, Grouped-Query Attention, FlashAttention (`SDPA`), `bf16`, KV-cache, **learning-rate sweep, throughput measurement** | ~30–50M param mini-Llama trained on *TinyStories* | Colab L4 / A100 (~10–15 CU) | Planned |
-| **5** | **Pretraining at Scale** | Chinchilla scaling laws, gradient accumulation, **pre-tokenized data shards, resumable training script**, Drive checkpointing, perplexity | ~125M param base LLM trained on *FineWeb-Edu* | Colab A100 (~50–70 CU) | Planned |
-| **6** | **Chat Fine-Tuning (SFT)** | Base vs. instruct models, chat templates, assistant-only loss masking, temperature & top-p sampling | Conversational mini-LLM, fine-tuned on a **large filtered chat dataset** (SmolTalk-style, not a tiny curated set) | Colab A100 (~5–10 CU) | Planned |
+*(Per `AGENTS.md`, `Built` = implemented + locally verified on CPU; only you mark a stage **Done** after answering its Interview-Ready Checklist without notes.)*
 
-## Interview-Ready Checklist
-
-A stage is only "done" when you can answer its questions out loud, without notes, and point at the code you wrote for it.
-
-| Stage | You should be able to explain |
-| :---: | :--- |
-| **1** | What does `loss.backward()` actually do? Why is the starting loss about `ln(vocab_size)`? Why do gradients accumulate with `+=`? What does temperature change when sampling? |
-| **2** | Why subword tokens instead of characters or words? How does BPE training pick merges? Why start from bytes? How does vocab size trade off against sequence length and embedding parameters? |
-| **3A** | What is an embedding? Why does a bigger context window help, and why does an MLP scale badly with it? What does a gap between train and validation loss tell you? |
-| **3B** | What are Q, K and V? Why divide by `sqrt(d_k)`? What does the causal mask do? Why residual connections and normalization? Why is attention `O(n²)`? |
-| **4** | What do RMSNorm, RoPE, SwiGLU and GQA each replace, and why? What does a KV-cache save? Why `bf16`? How did you choose the learning rate? |
-| **5** | How did you pick the model size and token budget? How does the data pipeline work? How does training resume after a disconnect? What is perplexity, and what was yours? |
-| **6** | What is the difference between a base model and a chat model? Why mask the loss on user turns? Why can validation loss rise while chat quality improves? Where does your model fail, and why? |
-
-**What you can truthfully put on a resume once all six stages are finished** (fill in your own measured numbers):
-
-> Built and trained a ~125M-parameter decoder-only Transformer language model from scratch in PyTorch — custom BPE tokenizer, RoPE, RMSNorm, SwiGLU, grouped-query attention — pretrained on ~2.5B tokens of FineWeb-Edu on a single A100 and fine-tuned for chat with supervised fine-tuning.
-
-Being able to say precisely where the model is weak, and why (token budget, model size), is a stronger interview answer than claiming it is good.
+---
 
 ## Project Layout
 
 ```text
 mini-llm/
-├── .gitignore
-├── LICENSE                              # MIT License
-├── README.md
+├── AGENTS.md                         # Canonical rules for Gemini, GPT, and Claude agents
+├── DATA_LICENSES.md                  # Dataset provenance, licenses & disallowed sources
+├── THIRD_PARTY_NOTICES.md            # MIT/Apache upstream notices (incl. micrograd)
+├── LICENSE                           # MIT License (code, notebooks, original notes)
+├── pyproject.toml                    # Python >=3.10, tokenizers<1.0, unpinned torch
+├── docs/
+│   └── HLD.html                      # Visual High-Level Design with inline SVG diagrams
+├── changelog/                        # Per-agent build logs (what, why, interfaces, checks)
 ├── notebooks/
-│   └── 01_how_neural_nets_learn.ipynb   # Upload to Colab (or open via Drive/GitHub)
+│   ├── 01_how_neural_nets_learn.ipynb
+│   └── 02_colab_train_and_chat.ipynb # Thin Colab Pro launcher (benchmark -> train -> chat)
 ├── research/
-│   ├── README.md                        # Stage-mapped index of 30 LLM papers (2015–2026)
-│   ├── CONTEXT.md                       # Distilled engineering notes & starting hyperparameters
-│   └── download_papers.py               # Fetches the 30 PDFs locally (PDFs are gitignored)
-└── src/
-    └── stage1/
-        ├── __init__.py
-        ├── autograd.py                  # ~100-line pure-Python autograd engine (Value)
-        └── bigram_lm.py                 # Pure-Python Bigram LM trained with our autograd
+│   ├── README.md                     # Stage-mapped index of 30 LLM papers (2015–2026)
+│   ├── CONTEXT.md                    # Distilled paper hypotheses & engineering notes
+│   └── download_papers.py            # Fetches the 30 PDFs locally (PDFs are gitignored)
+├── scripts/                          # Thin CLI entrypoints for local CPU & Colab Pro
+│   ├── train_tokenizer.py
+│   ├── prepare_shards.py
+│   ├── pretrain.py
+│   ├── sft.py
+│   ├── chat.py
+│   └── benchmark_gpu.py
+├── src/
+│   ├── stage1/                       # Untouched zero-dependency Stage 1 lesson
+│   └── minillm/
+│       ├── config.py                 # ModelConfig (tiny/30m/60m/125m), TrainConfig, SFTConfig
+│       ├── tokenizer/                # bpe.py, chat.py
+│       ├── model/                    # layers.py, transformer.py
+│       ├── data/                     # pretrain_datasets.py, shards.py, sft_datasets.py
+│       ├── training/                 # checkpoint.py, optimizer.py, pretrain.py, sft.py
+│       └── inference/                # generate.py, eval.py
+└── tests/                            # Local CPU pytest verification suite
 ```
 
-## Quick Start — Stage 1
+---
 
-### Option A: Run locally (zero dependencies!)
-From the repository root:
+## Quick Start
+
+### 1. Stage 1 (Zero Dependencies)
 ```bash
 python3 src/stage1/autograd.py
 python3 src/stage1/bigram_lm.py
 ```
 
-### Option B: Run in Google Colab (recommended for the full lesson + PyTorch bridge)
-1. Keep your Colab runtime set to **CPU** (no GPU needed for Stage 1).
-2. Upload `notebooks/01_how_neural_nets_learn.ipynb` to [Google Colab](https://colab.research.google.com/) (`File -> Upload notebook`).
-3. Run the cells top to bottom and try the experiments at the end!
+### 2. Local CPU Verification & `--smoke` Runs (0 CU)
+```bash
+# Create local CPU venv (keeps torch CPU-only locally; Colab uses preinstalled CUDA torch)
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python --index-url https://download.pytorch.org/whl/cpu \
+  --extra-index-url https://pypi.org/simple --index-strategy unsafe-best-match \
+  torch numpy "tokenizers>=0.19,<1.0" datasets pytest nbformat matplotlib
+uv pip install --python .venv/bin/python -e . --no-deps
 
-## Acknowledgments, Credits & Contributing
+# Run full unit & parity suite
+.venv/bin/pytest -v
 
-- **Research Papers:** Every stage builds on landmark open ML research — full citations and official links live in [`research/README.md`](research/README.md), with distilled project notes in [`research/CONTEXT.md`](research/CONTEXT.md). Third-party PDFs are intentionally excluded from Git; run `python3 research/download_papers.py` to download them locally from arXiv / OpenAI.
-- **Educational Inspirations:** Stage 1's pure-Python scalar autograd (`Value`) and Bigram progression are inspired by [Andrej Karpathy's `micrograd`](https://github.com/karpathy/micrograd) and [`makemore`](https://github.com/karpathy/makemore), paired with [3Blue1Brown's Neural Networks series](https://www.youtube.com/playlist?list=PLZHQObOWTQDNU6R1_67000Dx_ZCJB-3pi).
-- **Datasets:** External datasets used across stages (Tiny Shakespeare, TinyStories, FineWeb-Edu, etc.) remain subject to their respective licenses and are downloaded at runtime rather than committed to this repository.
-- **Contributing:** This is a personal learn-in-public project — issues, typo fixes, clearer explanations, and suggestions are always welcome!
+# Run end-to-end CPU smoke tests (<60s each)
+.venv/bin/python scripts/pretrain.py --smoke --out-dir runs/smoke_pretrain
+.venv/bin/python scripts/sft.py --smoke --out-dir runs/smoke_sft
+```
+
+### 3. Train on Google Colab Pro (200 CU)
+1. Upload [`notebooks/02_colab_train_and_chat.ipynb`](notebooks/02_colab_train_and_chat.ipynb) to Colab and select `L4`, `A100`, or `G4 GPU`.
+2. Run **Cell 4 (`scripts/benchmark_gpu.py`)** first with your live CU/hr from `Runtime -> View resources` to measure real end-to-end `tokens/CU` before committing the Stage 5 budget.
+3. Run tokenizer → `uint16` shards on local Colab SSD → resumable WSD pretraining (syncing checkpoints to Google Drive) → `OASST1/2` SFT → `scripts/chat.py`.
+
+---
+
+## Interview-Ready Checklist (Your "Done" Gate)
+
+| Area | You should be able to explain without notes |
+| :---: | :--- |
+| **Stage 1** | What does `loss.backward()` do? Why is step-0 loss ≈ `ln(vocab_size)`? Why `+=` for gradients? What does temperature change? |
+| **Tokenizer** | Why 256 UTF-8 bytes instead of chars/words? How does BPE pick merges? Why escape literal special tokens? How does vocab size trade off embedding params vs. sequence length? |
+| **Model** | What do Pre-RMSNorm, QK-Norm, RoPE, SwiGLU, and GQA each solve? Why rotate Q/K *before* caching K? Why intra-document causal masking? |
+| **Pretraining** | How do `uint16` shards + `np.memmap` feed a GPU? Why WSD cooldown on a Colab budget? How does safe Drive resume preserve exact trajectories? Why is `BPB = summed_NLL / (UTF8_bytes * ln 2)`? |
+| **SFT & Chat** | Why mask everything except assistant turns + `<|turn_end|>` to `-100`? Why truncate *before* shifting? Why can SFT val loss rise while chat quality improves? Where does a 125M model fail, and why? |
 
 ## License
 
-Code, notebooks, and original study notes in this repository are released under the [MIT License](LICENSE). Third-party research papers and external datasets belong to their respective authors and licenses.
+Code, notebooks, and original study notes are released under the [MIT License](LICENSE). Third-party notices live in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md); external datasets belong to their respective licenses documented in [`DATA_LICENSES.md`](DATA_LICENSES.md).

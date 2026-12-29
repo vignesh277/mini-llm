@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Mini-LLM — Visual High-Level Design (HLD)</title>
+<style>
+  :root {
+    --bg: #0b1020;
+    --surface: #121931;
+    --card: #17203d;
+    --border: #2a3763;
+    --text: #e8eefc;
+    --muted: #98a7cc;
+    --blue: #5aa9ff;
+    --cyan: #38d9c0;
+    --purple: #b084ff;
+    --amber: #f7b955;
+    --green: #4ade80;
+    --rose: #fb7185;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif);
+    background: transparent;
+    color: var(--foreground, var(--text));
+    line-height: 1.4;
+    padding: 0;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  .hero {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 10px; padding: 14px 16px; margin-bottom: 14px;
+    background: var(--card, #151e3b);
+    border: 1px solid var(--border, #2a3763); border-radius: var(--radius, 12px);
+  }
+  .hero h1 { font-size: 18px; letter-spacing: -0.02em; }
+  .hero .sub { color: var(--muted-foreground, var(--muted)); font-size: 12px; margin-top: 2px; }
+  .pills { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pill {
+    font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
+    border: 1px solid var(--border, #2a3763); background: var(--secondary, #0f162c); color: var(--foreground, var(--text));
+  }
+  .pill.blue { border-color: #2f65a8; color: var(--blue); }
+  .pill.green { border-color: #266b47; color: var(--green); }
+  .pill.amber { border-color: #825d22; color: var(--amber); }
+  .pill.purple { border-color: #5c3d99; color: var(--purple); }
+  .section {
+    background: var(--card, var(--surface)); border: 1px solid var(--border, #2a3763);
+    border-radius: var(--radius, 12px); padding: 12px 14px; margin-bottom: 14px;
+  }
+  .sec-head {
+    display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap;
+    gap: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--border, #202b4d); padding-bottom: 6px;
+  }
+  .sec-head h2 { font-size: 14px; font-weight: 700; letter-spacing: -0.01em; }
+  .sec-head span { font-size: 11px; color: var(--muted-foreground, var(--muted)); }
+  svg { width: 100%; height: auto; display: block; border-radius: 8px; background: #0f162b; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 620px) { .grid-2 { grid-template-columns: 1fr; } }
+  .mono { font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); }
+  footer { text-align: center; color: var(--muted-foreground, var(--muted)); font-size: 11px; margin-top: 4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <div>
+      <h1>Mini-LLM — Visual High-Level Design (HLD)</h1>
+      <div class="sub">Modern 0.5M → 125M Decoder-Only Transformer · Pure PyTorch · Ship-First Fast-Track</div>
+    </div>
+    <div class="pills">
+      <span class="pill green">MIT Code</span>
+      <span class="pill blue">Common Pile v0.1 + OASST1/2</span>
+      <span class="pill purple">Pre-RMSNorm · QK-Norm · RoPE · GQA · SwiGLU</span>
+      <span class="pill amber">Google AI Pro · 200 CU</span>
+    </div>
+  </div>
+
+  <!-- 1. END-TO-END SYSTEM PIPELINE -->
+  <section class="section">
+    <div class="sec-head">
+      <h2>1. End-to-End System Pipeline</h2>
+      <span>Data → Tokenizer → Shards → Pretrain (WSD) → SFT (-100 Mask) → KV-Cached Chat</span>
+    </div>
+    <svg viewBox="0 0 1120 210" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M0,1 L9,5 L0,9 z" fill="#6f86bf"/>
+        </marker>
+        <marker id="arr-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M0,1 L9,5 L0,9 z" fill="#4ade80"/>
+        </marker>
+      </defs>
+
+      <!-- Stage boxes -->
+      <!-- 1. Corpora -->
+      <rect x="10" y="20" width="160" height="122" rx="10" fill="#17203d" stroke="#38d9c0" stroke-width="1.5"/>
+      <text x="90" y="42" text-anchor="middle" fill="#38d9c0" font-size="12" font-weight="700">1. CLEAN CORPORA</text>
+      <rect x="22" y="54" width="136" height="24" rx="5" fill="#102930" stroke="#256d67"/>
+      <text x="90" y="70" text-anchor="middle" fill="#e8eefc" font-size="11">Common Pile v0.1</text>
+      <rect x="22" y="84" width="136" height="24" rx="5" fill="#102930" stroke="#256d67"/>
+      <text x="90" y="100" text-anchor="middle" fill="#e8eefc" font-size="11">TinyStories (Rehearsal)</text>
+      <rect x="22" y="114" width="136" height="20" rx="5" fill="#1c2747" stroke="#364a80"/>
+      <text x="90" y="128" text-anchor="middle" fill="#98a7cc" font-size="10">Streamed · Doc Split</text>
+
+      <!-- 2. Tokenizer -->
+      <rect x="198" y="20" width="160" height="122" rx="10" fill="#17203d" stroke="#5aa9ff" stroke-width="1.5"/>
+      <text x="278" y="42" text-anchor="middle" fill="#5aa9ff" font-size="12" font-weight="700">2. BPE TOKENIZER</text>
+      <text x="278" y="63" text-anchor="middle" fill="#e8eefc" font-size="11">256 UTF-8 Bytes (0 UNK)</text>
+      <text x="278" y="80" text-anchor="middle" fill="#98a7cc" font-size="10.5">8K / 16K / 32K Vocab</text>
+      <text x="278" y="97" text-anchor="middle" fill="#98a7cc" font-size="10.5">Rust Fast == Python Ref</text>
+      <rect x="212" y="108" width="132" height="24" rx="5" fill="#111d38" stroke="#2f65a8"/>
+      <text x="278" y="124" text-anchor="middle" fill="#5aa9ff" font-size="10">allow_special=False</text>
+
+      <!-- 3. Shards -->
+      <rect x="386" y="20" width="160" height="122" rx="10" fill="#17203d" stroke="#5aa9ff" stroke-width="1.5"/>
+      <text x="466" y="42" text-anchor="middle" fill="#5aa9ff" font-size="12" font-weight="700">3. UINT16 SHARDS</text>
+      <text x="466" y="63" text-anchor="middle" fill="#e8eefc" font-size="11">[BOS] + doc + [EOS]</text>
+      <text x="466" y="80" text-anchor="middle" fill="#98a7cc" font-size="10.5">0 ≤ id &lt; 65536 Checked</text>
+      <text x="466" y="97" text-anchor="middle" fill="#98a7cc" font-size="10.5">np.memmap + Manifest</text>
+      <rect x="400" y="108" width="132" height="24" rx="5" fill="#111d38" stroke="#2f65a8"/>
+      <text x="466" y="124" text-anchor="middle" fill="#38d9c0" font-size="10">Colab SSD ↔ Drive</text>
+
+      <!-- 4. Pretrain -->
+      <rect x="574" y="20" width="170" height="122" rx="10" fill="#17203d" stroke="#b084ff" stroke-width="1.5"/>
+      <text x="659" y="42" text-anchor="middle" fill="#b084ff" font-size="12" font-weight="700">4. WSD PRETRAIN</text>
+      <text x="659" y="63" text-anchor="middle" fill="#e8eefc" font-size="11">MiniLlama (30M→125M)</text>
+      <text x="659" y="80" text-anchor="middle" fill="#98a7cc" font-size="10.5">bf16 · SDPA · compile</text>
+      <text x="659" y="97" text-anchor="middle" fill="#98a7cc" font-size="10.5">AdamW / Muon · Doc Mask</text>
+      <rect x="588" y="108" width="142" height="24" rx="5" fill="#1f183d" stroke="#6d48b5"/>
+      <text x="659" y="124" text-anchor="middle" fill="#b084ff" font-size="10">Exact BPB · Safe Resume</text>
+
+      <!-- 5. SFT -->
+      <rect x="772" y="20" width="160" height="122" rx="10" fill="#17203d" stroke="#f7b955" stroke-width="1.5"/>
+      <text x="852" y="42" text-anchor="middle" fill="#f7b955" font-size="12" font-weight="700">5. CHAT / TASK SFT</text>
+      <text x="852" y="63" text-anchor="middle" fill="#e8eefc" font-size="11">OASST1/2 + Task JSONL</text>
+      <text x="852" y="80" text-anchor="middle" fill="#98a7cc" font-size="10.5">Tree-Level Split</text>
+      <text x="852" y="97" text-anchor="middle" fill="#98a7cc" font-size="10.5">Assistant-Only -100 Mask</text>
+      <rect x="786" y="108" width="132" height="24" rx="5" fill="#2c2313" stroke="#8c6724"/>
+      <text x="852" y="124" text-anchor="middle" fill="#f7b955" font-size="10">Token-Norm Grad Accum</text>
+
+      <!-- 6. Inference -->
+      <rect x="960" y="20" width="150" height="122" rx="10" fill="#17203d" stroke="#4ade80" stroke-width="1.5"/>
+      <text x="1035" y="42" text-anchor="middle" fill="#4ade80" font-size="12" font-weight="700">6. CHAT &amp; EVAL</text>
+      <text x="1035" y="63" text-anchor="middle" fill="#e8eefc" font-size="11">Preallocated KV-Cache</text>
+      <text x="1035" y="80" text-anchor="middle" fill="#98a7cc" font-size="10.5">temp=0 Greedy / top-p</text>
+      <text x="1035" y="97" text-anchor="middle" fill="#98a7cc" font-size="10.5">Stop on &lt;|turn_end|&gt;</text>
+      <rect x="974" y="108" width="122" height="24" rx="5" fill="#122b1e" stroke="#2c7a4b"/>
+      <text x="1035" y="124" text-anchor="middle" fill="#4ade80" font-size="10">scripts/chat.py</text>
+
+      <!-- Connecting arrows -->
+      <line x1="170" y1="81" x2="196" y2="81" stroke="#6f86bf" stroke-width="2" marker-end="url(#arr)"/>
+      <line x1="358" y1="81" x2="384" y2="81" stroke="#6f86bf" stroke-width="2" marker-end="url(#arr)"/>
+      <line x1="546" y1="81" x2="572" y2="81" stroke="#6f86bf" stroke-width="2" marker-end="url(#arr)"/>
+      <line x1="744" y1="81" x2="770" y2="81" stroke="#6f86bf" stroke-width="2" marker-end="url(#arr)"/>
+      <line x1="932" y1="81" x2="958" y2="81" stroke="#4ade80" stroke-width="2" marker-end="url(#arr-g)"/>
+
+      <!-- Bottom license separation bar -->
+      <rect x="10" y="160" width="348" height="36" rx="8" fill="#101c2d" stroke="#255459"/>
+      <text x="184" y="182" text-anchor="middle" fill="#38d9c0" font-size="11" font-weight="600">External Datasets (Never in Git) · DATA_LICENSES.md</text>
+      <rect x="374" y="160" width="370" height="36" rx="8" fill="#121e33" stroke="#2f65a8"/>
+      <text x="559" y="182" text-anchor="middle" fill="#5aa9ff" font-size="11" font-weight="600">Repository Code &amp; Notebooks · MIT License (GitHub)</text>
+      <rect x="760" y="160" width="350" height="36" rx="8" fill="#13251d" stroke="#2c7a4b"/>
+      <text x="935" y="182" text-anchor="middle" fill="#4ade80" font-size="11" font-weight="600">Trained Weights (HF Hub) · Separate Model Card &amp; Attribution</text>
+    </svg>
+  </section>
+
+  <!-- 2. MODERN MINI-LLAMA ARCHITECTURE + PRESETS -->
+  <section class="section">
+    <div class="sec-head">
+      <h2>2. Modern Mini-Llama Architecture &amp; Exact Tensor Shapes</h2>
+      <span>src/minillm/model/{layers.py, transformer.py} · Shown for 125M Target Preset</span>
+    </div>
+    <svg viewBox="0 0 1120 330" xmlns="http://www.w3.org/2000/svg">
+      <!-- Left: Transformer Flow -->
+      <!-- Token IDs -->
+      <rect x="14" y="135" width="96" height="58" rx="8" fill="#17203d" stroke="#5aa9ff" stroke-width="1.5"/>
+      <text x="62" y="159" text-anchor="middle" fill="#5aa9ff" font-size="11.5" font-weight="700">Input IDs</text>
+      <text x="62" y="177" text-anchor="middle" fill="#98a7cc" font-size="10.5" class="mono">(B, T)</text>
+
+      <!-- Embedding -->
+      <rect x="132" y="135" width="114" height="58" rx="8" fill="#17203d" stroke="#38d9c0" stroke-width="1.5"/>
+      <text x="189" y="158" text-anchor="middle" fill="#38d9c0" font-size="11.5" font-weight="700">tok_emb</text>
+      <text x="189" y="177" text-anchor="middle" fill="#98a7cc" font-size="10.5" class="mono">(B, T, 768)</text>
+
+      <!-- Repeated Block Container -->
+      <rect x="272" y="14" width="474" height="278" rx="12" fill="#131c36" stroke="#b084ff" stroke-width="1.6" stroke-dasharray="6 4"/>
+      <text x="288" y="34" fill="#b084ff" font-size="12" font-weight="700">TransformerBlock × 16 Layers (Pre-RMSNorm)</text>
+
+      <!-- Sub-block A: Attention -->
+      <rect x="290" y="50" width="205" height="218" rx="10" fill="#192344" stroke="#5aa9ff" stroke-width="1.3"/>
+      <text x="392" y="70" text-anchor="middle" fill="#5aa9ff" font-size="11.5" font-weight="700">Grouped-Query Attention</text>
+
+      <rect x="306" y="80" width="173" height="26" rx="5" fill="#111932" stroke="#364a80"/>
+      <text x="392" y="97" text-anchor="middle" fill="#e8eefc" font-size="10.5">Pre-RMSNorm (fp32 var)</text>
+
+      <rect x="306" y="114" width="173" height="36" rx="5" fill="#111932" stroke="#364a80"/>
+      <text x="392" y="130" text-anchor="middle" fill="#e8eefc" font-size="10.5">Q: (B,12,T,64)</text>
+      <text x="392" y="144" text-anchor="middle" fill="#38d9c0" font-size="10.5">K,V: (B,4,T,64)  [3:1 GQA]</text>
+
+      <rect x="306" y="158" width="173" height="26" rx="5" fill="#1f183d" stroke="#6d48b5"/>
+      <text x="392" y="175" text-anchor="middle" fill="#b084ff" font-size="10.5">QK-Norm → RoPE(Q, K)</text>
+
+      <rect x="306" y="192" width="173" height="28" rx="5" fill="#102930" stroke="#256d67"/>
+      <text x="392" y="210" text-anchor="middle" fill="#38d9c0" font-size="10.5">KV-Cache + Flash SDPA</text>
+
+      <rect x="306" y="228" width="173" height="28" rx="5" fill="#111932" stroke="#2f65a8"/>
+      <text x="392" y="246" text-anchor="middle" fill="#e8eefc" font-size="10.5">W_o (1/√2L) + Residual</text>
+
+      <!-- Sub-block B: SwiGLU FFN -->
+      <rect x="522" y="50" width="206" height="218" rx="10" fill="#192344" stroke="#f7b955" stroke-width="1.3"/>
+      <text x="625" y="70" text-anchor="middle" fill="#f7b955" font-size="11.5" font-weight="700">SwiGLU Feed-Forward</text>
+
+      <rect x="538" y="84" width="174" height="28" rx="5" fill="#111932" stroke="#364a80"/>
+      <text x="625" y="102" text-anchor="middle" fill="#e8eefc" font-size="10.5">Pre-RMSNorm (fp32 var)</text>
+
+      <rect x="538" y="124" width="82" height="44" rx="5" fill="#2c2313" stroke="#8c6724"/>
+      <text x="579" y="143" text-anchor="middle" fill="#f7b955" font-size="10.5">W_gate</text>
+      <text x="579" y="159" text-anchor="middle" fill="#98a7cc" font-size="9.5">SiLU(2048)</text>
+
+      <rect x="630" y="124" width="82" height="44" rx="5" fill="#2c2313" stroke="#8c6724"/>
+      <text x="671" y="143" text-anchor="middle" fill="#f7b955" font-size="10.5">W_up</text>
+      <text x="671" y="159" text-anchor="middle" fill="#98a7cc" font-size="9.5">(B, T, 2048)</text>
+
+      <rect x="538" y="182" width="174" height="30" rx="5" fill="#111932" stroke="#8c6724"/>
+      <text x="625" y="201" text-anchor="middle" fill="#e8eefc" font-size="10.5">Elementwise Multiply ⊗</text>
+
+      <rect x="538" y="224" width="174" height="30" rx="5" fill="#111932" stroke="#f7b955"/>
+      <text x="625" y="243" text-anchor="middle" fill="#e8eefc" font-size="10.5">W_down (1/√2L) + Residual</text>
+
+      <!-- Final Norm & Head -->
+      <rect x="772" y="92" width="110" height="46" rx="8" fill="#17203d" stroke="#b084ff" stroke-width="1.4"/>
+      <text x="827" y="113" text-anchor="middle" fill="#e8eefc" font-size="11" font-weight="600">Final RMSNorm</text>
+      <text x="827" y="129" text-anchor="middle" fill="#98a7cc" font-size="10" class="mono">(B, T, 768)</text>
+
+      <rect x="772" y="160" width="110" height="58" rx="8" fill="#17203d" stroke="#4ade80" stroke-width="1.5"/>
+      <text x="827" y="183" text-anchor="middle" fill="#4ade80" font-size="11.5" font-weight="700">LM Head</text>
+      <text x="827" y="200" text-anchor="middle" fill="#98a7cc" font-size="10" class="mono">(B, T, 32768)</text>
+
+      <!-- Weight tying arc -->
+      <path d="M 189 193 L 189 312 L 827 312 L 827 218" fill="none" stroke="#38d9c0" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+      <rect x="445" y="300" width="142" height="20" rx="5" fill="#0b1020"/>
+      <text x="516" y="314" text-anchor="middle" fill="#38d9c0" font-size="10.5" font-weight="600">Tied Embedding Weights</text>
+
+      <!-- Arrows -->
+      <line x1="110" y1="164" x2="130" y2="164" stroke="#6f86bf" stroke-width="2" marker-end="url(#arr)"/>
+      <line x1="246" y1="164" x2="288" y2="164" stroke="#6f86bf" stroke-width="2" marker-end="url(#arr)"/>
+      <line x1="495" y1="164" x2="520" y2="164" stroke="#6f86bf" stroke-width="2" marker-end="url(#arr)"/>
+      <line x1="728" y1="164" x2="770" y2="115" stroke="#6f86bf" stroke-width="2" marker-end="url(#arr)"/>
+      <line x1="827" y1="138" x2="827" y2="158" stroke="#6f86bf" stroke-width="2" marker-end="url(#arr)"/>
+
+      <!-- Right: 4 Presets Card -->
+      <rect x="904" y="14" width="204" height="278" rx="12" fill="#141d38" stroke="#2a3763" stroke-width="1.5"/>
+      <text x="1006" y="38" text-anchor="middle" fill="#e8eefc" font-size="12" font-weight="700">VERIFIED PRESETS</text>
+
+      <rect x="918" y="52" width="176" height="50" rx="7" fill="#17203d" stroke="#364a80"/>
+      <text x="928" y="70" fill="#38d9c0" font-size="11.5" font-weight="700">tiny · 0.46M</text>
+      <text x="928" y="88" fill="#98a7cc" font-size="10">2L · d=128 · 4Q/2KV · V=512</text>
+
+      <rect x="918" y="110" width="176" height="50" rx="7" fill="#17203d" stroke="#2f65a8"/>
+      <text x="928" y="128" fill="#5aa9ff" font-size="11.5" font-weight="700">30m · 26.7M</text>
+      <text x="928" y="146" fill="#98a7cc" font-size="10">8L · d=512 · 8Q/2KV · V=8K</text>
+
+      <rect x="918" y="168" width="176" height="50" rx="7" fill="#17203d" stroke="#8c6724"/>
+      <text x="928" y="186" fill="#f7b955" font-size="11.5" font-weight="700">60m · 51.9M</text>
+      <text x="928" y="204" fill="#98a7cc" font-size="10">12L · d=576 · 9Q/3KV · V=16K</text>
+
+      <rect x="918" y="226" width="176" height="52" rx="7" fill="#1f183d" stroke="#b084ff" stroke-width="1.5"/>
+      <text x="928" y="245" fill="#b084ff" font-size="11.5" font-weight="700">125m · 125.9M (Target)</text>
+      <text x="928" y="263" fill="#e8eefc" font-size="10">16L · d=768 · 12Q/4KV · V=32K</text>
+    </svg>
+  </section>
+
+  <!-- 3. ATTENTION INTERNALS & SFT MASKING -->
+  <div class="grid-2">
+    <section class="section">
+      <div class="sec-head">
+        <h2>3. Intra-Document Causal Masking &amp; KV-Cache</h2>
+        <span>Zero cross-doc leakage · start_pos locked to cache</span>
+      </div>
+      <svg viewBox="0 0 540 245" xmlns="http://www.w3.org/2000/svg">
+        <!-- Left: 6x6 Block Diagonal Causal Matrix -->
+        <text x="128" y="20" text-anchor="middle" fill="#5aa9ff" font-size="11.5" font-weight="700">Packed Sequence Attention Mask</text>
+        <g font-size="9.5" fill="#98a7cc" text-anchor="middle" class="mono">
+          <text x="48" y="40">BOS</text><text x="80" y="40">A</text><text x="112" y="40">EOS</text>
+          <text x="144" y="40">BOS</text><text x="176" y="40">B</text><text x="208" y="40">EOS</text>
+          <text x="18" y="65">BOS</text><text x="18" y="93">A</text><text x="18" y="121">EOS</text>
+          <text x="18" y="149">BOS</text><text x="18" y="177">B</text><text x="18" y="205">EOS</text>
+        </g>
+        <!-- Doc 0 lower triangle (rows 0..2, cols 0..2) -->
+        <rect x="34" y="48" width="28" height="24" rx="4" fill="#2f65a8"/>
+        <rect x="34" y="76" width="28" height="24" rx="4" fill="#2f65a8"/>
+        <rect x="66" y="76" width="28" height="24" rx="4" fill="#2f65a8"/>
+        <rect x="34" y="104" width="28" height="24" rx="4" fill="#2f65a8"/>
+        <rect x="66" y="104" width="28" height="24" rx="4" fill="#2f65a8"/>
+        <rect x="98" y="104" width="28" height="24" rx="4" fill="#2f65a8"/>
+        <!-- Blocked cross-doc region (rows 3..5, cols 0..2) -->
+        <rect x="34" y="132" width="92" height="80" rx="6" fill="#2b1723" stroke="#fb7185" stroke-dasharray="4 3"/>
+        <text x="80" y="176" text-anchor="middle" fill="#fb7185" font-size="10" font-weight="700">BLOCKED</text>
+        <!-- Doc 1 lower triangle (rows 3..5, cols 3..5) -->
+        <rect x="130" y="132" width="28" height="24" rx="4" fill="#256d67"/>
+        <rect x="130" y="160" width="28" height="24" rx="4" fill="#256d67"/>
+        <rect x="162" y="160" width="28" height="24" rx="4" fill="#256d67"/>
+        <rect x="130" y="188" width="28" height="24" rx="4" fill="#256d67"/>
+        <rect x="162" y="188" width="28" height="24" rx="4" fill="#256d67"/>
+        <rect x="194" y="188" width="28" height="24" rx="4" fill="#256d67"/>
+        <!-- Cross-doc target mask note -->
+        <text x="128" y="232" text-anchor="middle" fill="#98a7cc" font-size="10">Target after EOS masked to -100</text>
+
+        <!-- Right: KV-Cache Flow -->
+        <rect x="252" y="16" width="276" height="212" rx="10" fill="#17203d" stroke="#38d9c0" stroke-width="1.3"/>
+        <text x="390" y="38" text-anchor="middle" fill="#38d9c0" font-size="11.5" font-weight="700">Preallocated GQA KV-Cache</text>
+
+        <rect x="268" y="52" width="244" height="44" rx="6" fill="#111932" stroke="#364a80"/>
+        <text x="390" y="70" text-anchor="middle" fill="#e8eefc" font-size="10.5" font-weight="600">Prefill: T prompt tokens</text>
+        <text x="390" y="86" text-anchor="middle" fill="#98a7cc" font-size="9.5">RoPE(0..T-1) → write K,V[:, :T] · is_causal=True</text>
+
+        <line x1="390" y1="96" x2="390" y2="114" stroke="#38d9c0" stroke-width="1.8" marker-end="url(#arr)"/>
+
+        <rect x="268" y="116" width="244" height="50" rx="6" fill="#102930" stroke="#256d67"/>
+        <text x="390" y="135" text-anchor="middle" fill="#38d9c0" font-size="10.5" font-weight="600">Decode Step: 1 new token</text>
+        <text x="390" y="153" text-anchor="middle" fill="#e8eefc" font-size="9.5">start_pos = cache.seq_len (validated!)</text>
+
+        <rect x="268" y="178" width="244" height="36" rx="6" fill="#1f183d" stroke="#6d48b5"/>
+        <text x="390" y="200" text-anchor="middle" fill="#b084ff" font-size="10">Stores 4 KV heads (3× smaller than 12Q MHA)</text>
+      </svg>
+    </section>
+
+    <section class="section">
+      <div class="sec-head">
+        <h2>4. SFT Assistant-Only (-100) Masking</h2>
+        <span>Truncate BEFORE shift · allow_special=False shield</span>
+      </div>
+      <svg viewBox="0 0 540 245" xmlns="http://www.w3.org/2000/svg">
+        <text x="16" y="24" fill="#98a7cc" font-size="11" font-weight="700">Token Stream (ids):</text>
+        <!-- Row of token boxes -->
+        <g font-size="9.5" text-anchor="middle" class="mono">
+          <rect x="14" y="34" width="46" height="30" rx="5" fill="#1d2747" stroke="#3b4d82"/>
+          <text x="37" y="53" fill="#98a7cc">BOS</text>
+
+          <rect x="64" y="34" width="60" height="30" rx="5" fill="#1d2747" stroke="#3b4d82"/>
+          <text x="94" y="53" fill="#98a7cc">&lt;|user|&gt;</text>
+
+          <rect x="128" y="34" width="68" height="30" rx="5" fill="#1d2747" stroke="#3b4d82"/>
+          <text x="162" y="53" fill="#e8eefc">"Hi?"</text>
+
+          <rect x="200" y="34" width="64" height="30" rx="5" fill="#1d2747" stroke="#3b4d82"/>
+          <text x="232" y="53" fill="#98a7cc">&lt;|end|&gt;</text>
+
+          <rect x="268" y="34" width="64" height="30" rx="5" fill="#1d2747" stroke="#3b4d82"/>
+          <text x="300" y="53" fill="#98a7cc">&lt;|asst|&gt;</text>
+
+          <rect x="336" y="34" width="64" height="30" rx="5" fill="#133322" stroke="#4ade80" stroke-width="1.5"/>
+          <text x="368" y="53" fill="#4ade80" font-weight="700">"Hello"</text>
+
+          <rect x="404" y="34" width="54" height="30" rx="5" fill="#133322" stroke="#4ade80" stroke-width="1.5"/>
+          <text x="431" y="53" fill="#4ade80" font-weight="700">"!"</text>
+
+          <rect x="462" y="34" width="64" height="30" rx="5" fill="#133322" stroke="#4ade80" stroke-width="1.5"/>
+          <text x="494" y="53" fill="#4ade80" font-weight="700">&lt;|end|&gt;</text>
+        </g>
+
+        <text x="16" y="90" fill="#98a7cc" font-size="11" font-weight="700">Shifted Loss Targets (targets = ids[1:] masked):</text>
+        <g font-size="9.5" text-anchor="middle" class="mono">
+          <rect x="14" y="100" width="46" height="28" rx="5" fill="#1a1f33" stroke="#333e63"/>
+          <text x="37" y="118" fill="#6f7ea6">-100</text>
+          <rect x="64" y="100" width="60" height="28" rx="5" fill="#1a1f33" stroke="#333e63"/>
+          <text x="94" y="118" fill="#6f7ea6">-100</text>
+          <rect x="128" y="100" width="68" height="28" rx="5" fill="#1a1f33" stroke="#333e63"/>
+          <text x="162" y="118" fill="#6f7ea6">-100</text>
+          <rect x="200" y="100" width="64" height="28" rx="5" fill="#1a1f33" stroke="#333e63"/>
+          <text x="232" y="118" fill="#6f7ea6">-100</text>
+          <rect x="268" y="100" width="64" height="28" rx="5" fill="#133322" stroke="#4ade80"/>
+          <text x="300" y="118" fill="#4ade80" font-weight="700">"Hello"</text>
+          <rect x="336" y="100" width="64" height="28" rx="5" fill="#133322" stroke="#4ade80"/>
+          <text x="368" y="118" fill="#4ade80" font-weight="700">"!"</text>
+          <rect x="404" y="100" width="54" height="28" rx="5" fill="#133322" stroke="#4ade80"/>
+          <text x="431" y="118" fill="#4ade80" font-weight="700">&lt;|end|&gt;</text>
+          <rect x="462" y="100" width="64" height="28" rx="5" fill="#1a1f33" stroke="#333e63"/>
+          <text x="494" y="118" fill="#6f7ea6">-100</text>
+        </g>
+
+        <!-- Guardrails -->
+        <rect x="14" y="146" width="248" height="82" rx="8" fill="#17203d" stroke="#f7b955"/>
+        <text x="26" y="167" fill="#f7b955" font-size="11" font-weight="700">SFT Safety Invariants</text>
+        <text x="26" y="186" fill="#e8eefc" font-size="10">• Drop examples with 0 valid targets (no NaN)</text>
+        <text x="26" y="203" fill="#e8eefc" font-size="10">• Right-pad only (never pack mixed chats)</text>
+        <text x="26" y="220" fill="#e8eefc" font-size="10">• Grad accum ÷ total supervised tokens</text>
+
+        <rect x="278" y="146" width="248" height="82" rx="8" fill="#17203d" stroke="#38d9c0"/>
+        <text x="290" y="167" fill="#38d9c0" font-size="11" font-weight="700">OASST1/2 Tree Builder</text>
+        <text x="290" y="186" fill="#e8eefc" font-size="10">• Dedupe by message_id · filter deleted</text>
+        <text x="290" y="203" fill="#e8eefc" font-size="10">• Split strictly by message_tree_id</text>
+        <text x="290" y="220" fill="#e8eefc" font-size="10">• Walk root → rank=0 best replies</text>
+      </svg>
+    </section>
+  </div>
+
+  <!-- 5. WSD SCHEDULE + OPTIMIZERS + ATOMIC DRIVE CHECKPOINTS -->
+  <section class="section">
+    <div class="sec-head">
+      <h2>5. Training Dynamics: WSD Schedule, Optimizer Routing &amp; Safe Drive Checkpointing</h2>
+      <span>src/minillm/training/{optimizer.py, checkpoint.py, pretrain.py}</span>
+    </div>
+    <svg viewBox="0 0 1120 220" xmlns="http://www.w3.org/2000/svg">
+      <!-- Panel A: WSD LR Curve -->
+      <rect x="10" y="12" width="350" height="196" rx="10" fill="#17203d" stroke="#2a3763"/>
+      <text x="185" y="34" text-anchor="middle" fill="#5aa9ff" font-size="12" font-weight="700">WSD Learning-Rate Schedule</text>
+      <!-- Axes -->
+      <line x1="48" y1="168" x2="338" y2="168" stroke="#53669c" stroke-width="1.5"/>
+      <line x1="48" y1="54" x2="48" y2="168" stroke="#53669c" stroke-width="1.5"/>
+      <!-- Shaded zones -->
+      <rect x="48" y="58" width="46" height="110" fill="#5aa9ff" opacity="0.10"/>
+      <rect x="94" y="58" width="166" height="110" fill="#38d9c0" opacity="0.08"/>
+      <rect x="260" y="58" width="74" height="110" fill="#f7b955" opacity="0.12"/>
+      <!-- WSD polyline -->
+      <polyline points="48,168 94,68 260,68 334,166" fill="none" stroke="#38d9c0" stroke-width="3"/>
+      <text x="71" y="185" text-anchor="middle" fill="#5aa9ff" font-size="10">Warmup</text>
+      <text x="177" y="185" text-anchor="middle" fill="#38d9c0" font-size="10">Stable (Peak LR)</text>
+      <text x="297" y="185" text-anchor="middle" fill="#f7b955" font-size="10">20% Decay</text>
+      <text x="36" y="72" text-anchor="end" fill="#98a7cc" font-size="9.5">peak</text>
+      <text x="36" y="170" text-anchor="end" fill="#98a7cc" font-size="9.5">0</text>
+      <text x="297" y="96" text-anchor="middle" fill="#f7b955" font-size="9.5">Domain</text>
+      <text x="297" y="109" text-anchor="middle" fill="#f7b955" font-size="9.5">Cooldown</text>
+
+      <!-- Panel B: Optimizer Routing -->
+      <rect x="380" y="12" width="320" height="196" rx="10" fill="#17203d" stroke="#2a3763"/>
+      <text x="540" y="34" text-anchor="middle" fill="#b084ff" font-size="12" font-weight="700">Parameter Routing (AdamW / Muon)</text>
+
+      <rect x="398" y="52" width="284" height="44" rx="7" fill="#1f183d" stroke="#b084ff"/>
+      <text x="540" y="70" text-anchor="middle" fill="#b084ff" font-size="11" font-weight="700">hidden_2d (Attn Q/K/V/O + SwiGLU)</text>
+      <text x="540" y="86" text-anchor="middle" fill="#e8eefc" font-size="10">AdamW (WD=0.1) OR Muon (Newton-Schulz)</text>
+
+      <rect x="398" y="106" width="284" height="40" rx="7" fill="#111d38" stroke="#5aa9ff"/>
+      <text x="540" y="124" text-anchor="middle" fill="#5aa9ff" font-size="11" font-weight="700">embed_head (tok_emb / lm_head)</text>
+      <text x="540" y="139" text-anchor="middle" fill="#98a7cc" font-size="10">Always AdamW (WD = 0.0)</text>
+
+      <rect x="398" y="156" width="284" height="38" rx="7" fill="#102930" stroke="#38d9c0"/>
+      <text x="540" y="173" text-anchor="middle" fill="#38d9c0" font-size="11" font-weight="700">norm_1d (RMSNorm + QK-Norm)</text>
+      <text x="540" y="187" text-anchor="middle" fill="#98a7cc" font-size="10">Always AdamW (WD = 0.0)</text>
+
+      <!-- Panel C: Safe Drive Checkpointing -->
+      <rect x="720" y="12" width="390" height="196" rx="10" fill="#17203d" stroke="#2a3763"/>
+      <text x="915" y="34" text-anchor="middle" fill="#4ade80" font-size="12" font-weight="700">Safe Local → Google Drive Checkpointing</text>
+
+      <rect x="736" y="50" width="108" height="48" rx="6" fill="#111932" stroke="#5aa9ff"/>
+      <text x="790" y="70" text-anchor="middle" fill="#5aa9ff" font-size="10.5" font-weight="700">1. Local Write</text>
+      <text x="790" y="86" text-anchor="middle" fill="#98a7cc" font-size="9.5">Unwrapped + RNG</text>
+
+      <line x1="844" y1="74" x2="862" y2="74" stroke="#6f86bf" stroke-width="1.8" marker-end="url(#arr)"/>
+
+      <rect x="864" y="50" width="108" height="48" rx="6" fill="#111932" stroke="#f7b955"/>
+      <text x="918" y="70" text-anchor="middle" fill="#f7b955" font-size="10.5" font-weight="700">2. Copy Drive</text>
+      <text x="918" y="86" text-anchor="middle" fill="#98a7cc" font-size="9.5">Temp file first</text>
+
+      <line x1="972" y1="74" x2="990" y2="74" stroke="#6f86bf" stroke-width="1.8" marker-end="url(#arr)"/>
+
+      <rect x="992" y="50" width="104" height="48" rx="6" fill="#122b1e" stroke="#4ade80"/>
+      <text x="1044" y="70" text-anchor="middle" fill="#4ade80" font-size="10.5" font-weight="700">3. Verify Load</text>
+      <text x="1044" y="86" text-anchor="middle" fill="#98a7cc" font-size="9.5">weights_only=True</text>
+
+      <rect x="736" y="114" width="360" height="78" rx="7" fill="#111932" stroke="#2c7a4b"/>
+      <text x="916" y="135" text-anchor="middle" fill="#4ade80" font-size="10.5" font-weight="700">Publish Pointer + Retain Previous Valid Checkpoint</text>
+      <text x="916" y="154" text-anchor="middle" fill="#e8eefc" font-size="10">Saved: step · tokens_seen · sampler · RNG · git_sha · tok_sha</text>
+      <text x="916" y="172" text-anchor="middle" fill="#98a7cc" font-size="10">Verified: N continuous steps == k → reload → N−k steps</text>
+    </svg>
+  </section>
+
+  <!-- 6. COMPUTE BUDGET & 3-AGENT COLLABORATION -->
+  <div class="grid-2">
+    <section class="section">
+      <div class="sec-head">
+        <h2>6. Google AI Pro Compute Allocation (200 CU est.)</h2>
+        <span>Pilot decides 125M vs 60M &amp; best GPU (L4 / A100 / G4)</span>
+      </div>
+      <svg viewBox="0 0 540 195" xmlns="http://www.w3.org/2000/svg">
+        <!-- Stacked bar representing 200 CU (width=480 -> 2.4px per CU) -->
+        <text x="20" y="24" fill="#98a7cc" font-size="11">Estimated CU Split (Re-measure live CU/hr before Stage 5!)</text>
+        <rect x="20" y="36" width="48" height="36" rx="4" fill="#5aa9ff"/>
+        <text x="44" y="58" text-anchor="middle" fill="#0b1020" font-size="10" font-weight="700">20</text>
+
+        <rect x="70" y="36" width="16" height="36" rx="4" fill="#38d9c0"/>
+        <text x="78" y="58" text-anchor="middle" fill="#0b1020" font-size="9.5" font-weight="700">5</text>
+
+        <rect x="88" y="36" width="240" height="36" rx="4" fill="#b084ff"/>
+        <text x="208" y="58" text-anchor="middle" fill="#0b1020" font-size="11" font-weight="700">Stage 5 Pretrain (~100 CU est.)</text>
+
+        <rect x="330" y="36" width="26" height="36" rx="4" fill="#f7b955"/>
+        <text x="343" y="58" text-anchor="middle" fill="#0b1020" font-size="9.5" font-weight="700">10</text>
+
+        <rect x="358" y="36" width="162" height="36" rx="4" fill="#2c7a4b"/>
+        <text x="439" y="58" text-anchor="middle" fill="#e8eefc" font-size="10.5" font-weight="700">Reserve (~65 CU / ≥30%)</text>
+
+        <!-- Legend & Decision Gate -->
+        <g font-size="10.5" fill="#e8eefc">
+          <rect x="20" y="92" width="10" height="10" rx="2" fill="#5aa9ff"/>
+          <text x="36" y="101">30M Rehearsal (~20 CU)</text>
+          <rect x="200" y="92" width="10" height="10" rx="2" fill="#38d9c0"/>
+          <text x="216" y="101">125M Pilot (~5 CU)</text>
+          <rect x="360" y="92" width="10" height="10" rx="2" fill="#f7b955"/>
+          <text x="376" y="101">Stage 6 SFT (~10 CU)</text>
+        </g>
+
+        <rect x="20" y="120" width="500" height="62" rx="8" fill="#17203d" stroke="#38d9c0"/>
+        <text x="270" y="142" text-anchor="middle" fill="#38d9c0" font-size="11" font-weight="700">Pilot Gate: tokens/CU = training_tokens / (wall_hours × CU/hr)</text>
+        <text x="270" y="162" text-anchor="middle" fill="#98a7cc" font-size="10.5">Benchmark L4 vs A100 vs G4 (Blackwell 96GB) · Scale to 60M if pilot misses budget</text>
+      </svg>
+    </section>
+
+    <section class="section">
+      <div class="sec-head">
+        <h2>7. Multi-Agent Ownership &amp; Changelog Flow</h2>
+        <span>Disjoint paths · Cross-review · changelog/*.md</span>
+      </div>
+      <svg viewBox="0 0 540 195" xmlns="http://www.w3.org/2000/svg">
+        <!-- 3 Agent Cards -->
+        <rect x="14" y="14" width="160" height="96" rx="9" fill="#17203d" stroke="#5aa9ff" stroke-width="1.4"/>
+        <text x="94" y="34" text-anchor="middle" fill="#5aa9ff" font-size="11.5" font-weight="700">Gemini Neon</text>
+        <text x="94" y="54" text-anchor="middle" fill="#e8eefc" font-size="10">config · tokenizer/</text>
+        <text x="94" y="70" text-anchor="middle" fill="#e8eefc" font-size="10">model/ · HLD · Colab</text>
+        <text x="94" y="88" text-anchor="middle" fill="#98a7cc" font-size="9.5">Coordinator &amp; Integrator</text>
+
+        <rect x="190" y="14" width="160" height="96" rx="9" fill="#17203d" stroke="#b084ff" stroke-width="1.4"/>
+        <text x="270" y="34" text-anchor="middle" fill="#b084ff" font-size="11.5" font-weight="700">GPT 6.3 Astra</text>
+        <text x="270" y="54" text-anchor="middle" fill="#e8eefc" font-size="10">data/shards &amp; pretrain</text>
+        <text x="270" y="70" text-anchor="middle" fill="#e8eefc" font-size="10">checkpoint · opt · WSD</text>
+        <text x="270" y="88" text-anchor="middle" fill="#98a7cc" font-size="9.5">Data &amp; Pretrain Systems</text>
+
+        <rect x="366" y="14" width="160" height="96" rx="9" fill="#17203d" stroke="#f7b955" stroke-width="1.4"/>
+        <text x="446" y="34" text-anchor="middle" fill="#f7b955" font-size="11.5" font-weight="700">Claude Opus 5.5</text>
+        <text x="446" y="54" text-anchor="middle" fill="#e8eefc" font-size="10">sft_datasets · sft.py</text>
+        <text x="446" y="70" text-anchor="middle" fill="#e8eefc" font-size="10">generate · eval · scripts/</text>
+        <text x="446" y="88" text-anchor="middle" fill="#98a7cc" font-size="9.5">SFT, Inference &amp; CLIs</text>
+
+        <!-- Arrows down to Shared Contract Bar -->
+        <line x1="94" y1="110" x2="94" y2="132" stroke="#5aa9ff" stroke-width="1.8" marker-end="url(#arr)"/>
+        <line x1="270" y1="110" x2="270" y2="132" stroke="#b084ff" stroke-width="1.8" marker-end="url(#arr)"/>
+        <line x1="446" y1="110" x2="446" y2="132" stroke="#f7b955" stroke-width="1.8" marker-end="url(#arr)"/>
+
+        <rect x="14" y="134" width="512" height="48" rx="9" fill="#122b1e" stroke="#4ade80" stroke-width="1.4"/>
+        <text x="270" y="155" text-anchor="middle" fill="#4ade80" font-size="11.5" font-weight="700">AGENTS.md + changelog/YYYY-MM-DD_&lt;scope&gt;_&lt;agent&gt;.md</text>
+        <text x="270" y="172" text-anchor="middle" fill="#e8eefc" font-size="10">1 file per agent/task (zero conflicts) → Cross-Review → Full CPU pytest &amp; --smoke</text>
+      </svg>
+    </section>
+  </div>
+
+  <footer>Mini-LLM HLD · Self-contained inline SVG (zero external assets) · Source of truth: AGENTS.md, DATA_LICENSES.md, src/minillm/</footer>
+</div>
+</body>
+</html>

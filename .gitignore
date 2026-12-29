@@ -9,12 +9,17 @@ venv/
 # Jupyter / Notebooks
 .ipynb_checkpoints/
 
-# Research PDFs (third-party copyrighted papers; regenerate via `python3 research/download_papers.py`)
-research/*.pdf
+# Research PDFs & local books (never commit any PDFs; regenerate the 30 papers via `python3 research/download_papers.py`)
+*.pdf
+*.PDF
 
-# Datasets, Model Checkpoints & Weights (store large artifacts in Google Drive / HF Hub)
-data/
-checkpoints/
+# Datasets, Shards, Model Checkpoints, Weights & Run Logs (anchored to repo root so src/minillm/data/ stays tracked!)
+/data/
+/checkpoints/
+/runs/
+/artifacts/
+/wandb/
+.pytest_cache/
 *.pt
 *.pth
 *.ckpt
@@ -22,6 +27,9 @@ checkpoints/
 *.safetensors
 *.gguf
 *.parquet
+*.arrow
+*.npy
+*.npz
 
 # Secrets & Environment
 .env

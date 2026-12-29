@@ -93,7 +93,7 @@ Every design choice below is grounded directly in our 30 papers and tailored to 
 
 - **Why TinyStories first (`11`):** TinyStories isolates architecture & training correctness from broad internet facts — a healthy 30M–50M Mini-Llama should produce fluent, plot-consistent stories in `<1–2` hours on an L4/A100!
 - **Evaluation (`11`, `23`):**
-  - Track **Bits-Per-Byte (`BPB = NLL / UTF-8 bytes`)** (`23`) so perplexity stays directly comparable even if you change tokenizer vocab size!
+  - **Track BPB accurately:** With natural-log NLL, **`BPB = summed_val_NLL / (UTF8_target_bytes * ln(2))`** (`23`) — never compute BPB from mean per-token loss — so perplexity stays directly comparable even if you change tokenizer vocab size!
   - Run **50 fixed story prompts** at `temp=0.0` (determinism) & `temp=0.8` (diversity) + quick n-gram overlap against training stories to verify genuine generation vs. memorization (`11`).
 - **Stage 4 is also the rehearsal for Stage 5 — do these here, where mistakes are cheap:**
   - **Measure throughput:** record tokens/second on the L4 and the A100 with `bf16` + `torch.compile()`. Stage 5's token budget and CU cost are computed from this number, not from the estimates in this file.
@@ -107,6 +107,7 @@ Every design choice below is grounded directly in our 30 papers and tailored to 
 
 - **Reference ~125M Config** (blending GPT-2 117M `04` + SmolLM2-135M `19` + Mini-Llama `10`/`16`):
   - `12–16` layers, `d_model = 768`, `12` Q heads / `4` KV heads (`head_dim = 64`), SwiGLU `d_ff = 2048`, Pre-RMSNorm + QK-Norm, RoPE, tied embeddings (`vocab = 16K–32K`), `seq_len = 1024–2048`.
+- **Dataset provenance choice (`DATA_LICENSES.md`):** This project's default Stage 5–6 shipped track uses **`common-pile/comma_v0.1_training_dataset`** (openly licensed & public-domain text, `arXiv:2506.05209`) + **`OpenAssistant/oasst1`/`oasst2`** (Apache-2.0) to minimize copyright/licensing risk under our MIT repo. `FineWeb-Edu` (ODC-By 1.0) remains a documented alternative for educational experiments.
 - **Scaling & Token Budget (`12`, `19`):**
   - Chinchilla compute-optimal rule (`12`): `D_opt ≈ 20 × N` → for `125M`, **`~2.5B tokens`** (`C ≈ 6ND ≈ 1.88e18 FLOPs`).
   - SmolLM2-135M (`19`) proved small models keep gaining far beyond Chinchilla when trained on **single-stage, classifier-filtered high-quality data** (like **FineWeb-Edu**, which gives ~10× token efficiency on knowledge benchmarks over raw web text in `13`!).

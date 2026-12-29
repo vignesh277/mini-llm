@@ -6,8 +6,7 @@ This file is the canonical collaboration guide for all coding agents working on 
 
 ## 1. Purpose & Learning Ethos
 
-- **Understanding over model strength:** Follow the goals, honest expectations, and Interview-Ready Checklist in `README.md`. A weak model we can explain beats a stronger one we cannot.
-- **Learner-in-the-loop default:** Work incrementally with clear explanations of *why*. When the user asks to learn a concept, give intuition, a worked example, and a verification exercise. When they request a full implementation, deliver readable code with explanations. Ask whether they want scaffolding/review or a full implementation whenever the intended learning mode is ambiguous.
+- **Understanding over model strength (Ship-First, Learn-From-Shipped):** Follow the goals, honest expectations, and Interview-Ready Checklist in `README.md`. User preference (2026-12-29): **ship-first fast-track** — deliver complete, clean, readable, verified implementations of the modern LLM stack (`src/minillm/`) first so the learner can run, inspect, break, and master every component afterward (deferring toy Stages 3A/3B until after shipping).
 - **Stage status precision:** Distinguish **implemented**, **verified**, **trained**, and **understood by the learner**. `README.md`'s `Built` status means implemented + verified; only the user can mark a stage **Done** after answering its interview checklist without notes.
 - **Explainability over frameworks:** Prefer clear Python and explicit tensor-shape comments over opaque abstractions.
   - **Allowed runtime stack:** Python stdlib, `torch` (including `F.scaled_dot_product_attention` and `torch.compile`), `numpy`, `matplotlib`, plus Hugging Face `tokenizers` and `datasets` strictly for fast data tokenization and dataset loading.
@@ -20,7 +19,11 @@ Keep every fact in one canonical location; do not duplicate roadmaps, paper summ
 
 | File | Owns |
 | :--- | :--- |
-| `README.md` | Project goal, honest expectations, stage roadmap, stage status, interview-ready checklist |
+| `README.md` | Project goal, honest expectations, fast-track & stage roadmap, stage status, interview-ready checklist |
+| `docs/HLD.html` | Visual High-Level Design (architecture, tensor shapes, data/training/SFT flows, 200-CU plan) |
+| `changelog/` | Per-agent build logs (`YYYY-MM-DD_<scope>_<agent>.md`) explaining what was built, why, and verified interfaces |
+| `DATA_LICENSES.md` | Dataset provenance, upstream licenses, attribution rules, and disallowed sources |
+| `THIRD_PARTY_NOTICES.md` | MIT/Apache notices for any adapted open-source code |
 | `research/CONTEXT.md` | Paper-grounded architectural hypotheses & engineering notes (update from measured results) |
 | `research/README.md` | Citations and stage reading map for the 30 papers fetched by `research/download_papers.py` |
 | `research/MEASUREMENTS.md` | Append-only benchmark & run ledger (create before citing the first real measurement in any doc) |
@@ -30,7 +33,7 @@ Keep every fact in one canonical location; do not duplicate roadmaps, paper summ
 
 - **Respect stage scope:** Work within the requested stage; never implement later stages unasked.
 - **Preserve completed lessons:** Treat finished stages as behaviorally stable (no unasked API or behavior changes). Documented bugfixes, compatibility updates, and pedagogical improvements are allowed with a clear note in the commit/handoff. Later stages should import or build forward rather than mutating earlier stages to fit later scale.
-- **Code layout:** Keep reusable code under `src/stageN/`. Extract shared utilities only when repeated code creates real maintenance friction, not speculatively.
+- **Code layout:** Keep Stage 1 preserved untouched under `src/stage1/` (stdlib-only). Keep the fast-track modern LLM stack cleanly modular under `src/minillm/` (`config.py`, `tokenizer/`, `model/`, `data/`, `training/`, `inference/`), with thin CLI scripts in `scripts/`, thin Colab launchers in `notebooks/`, visual architecture in `docs/HLD.html`, per-agent logs in `changelog/`, and automated tests in `tests/`. Extract shared utilities only when repeated code creates real maintenance friction, not speculatively.
 - **Zero-dependency Stage 1 core:** `src/stage1/` must remain Python stdlib-only (no third-party imports).
 - **Colab Python compatibility:** Target **Python >= 3.10** (even if local Python is newer). Never pin `torch` against Colab's preinstalled build (reinstalling wastes compute units); record observed versions in measurements instead.
 
@@ -41,6 +44,7 @@ Verified commands today (run from the repository root):
 ```bash
 python3 src/stage1/autograd.py
 python3 src/stage1/bigram_lm.py
+.venv/bin/pytest -v
 ```
 
 Add lightweight automated tests (`unittest` or `pytest`) as Stages 2+ grow and keep this command block current.
@@ -72,7 +76,7 @@ Run checks CPU-first before spending GPU compute units:
 - **Current account profile (mutable observation, observed 2026-12-29 — re-verify before large runs):** Google AI Pro with 200 compute units; CPU (~0.08 CU/hr, 12.7 GB RAM, 225.8 GB ephemeral disk, High-RAM toggle), `T4`, `L4`, `A100`, `G4 GPU`, plus `v5e-1` and `v6e-1` TPUs (`H100` unavailable).
 - **Accelerator policy:** Prefer local CPU over Colab CPU whenever practical; use Colab `T4` for Stage 3B and standard PyTorch CPU/CUDA for Stages 4–6. Keep TPU/XLA/JAX outside default scope unless explicitly requested.
 - **Measure end-to-end tokens per CU:** Evaluate available compatible CUDA GPUs (`L4`, `A100`, `G4`) using `tokens/CU = training_tokens / (elapsed_hours * CU_per_hour)` (preferring observed CU consumption when available) *including* setup, shard staging, and `torch.compile` warmup — not steady-state tokens/sec alone. Benchmark `G4` before trusting PyTorch/SDPA/`torch.compile` parity. Always run a short 125M target-config pilot (confirming micro-batch size, VRAM headroom, and CU/token) before committing the main Stage 5 budget.
-- **Data shards:** Pre-tokenize Stage 4–5 corpora into `uint16` shards with a sidecar manifest JSON (dataset revision, split, tokenizer hash, dtype, token counts, checksums, document boundaries). Stage shards on Colab's local ephemeral disk during training while keeping durable copies in Google Drive.
+- **Data shards:** Pre-tokenize pretraining corpora (default copyright-clean track: `common-pile/comma_v0.1_training_dataset`; Stage 4 rehearsal: `roneneldan/TinyStories`; SFT default: `OpenAssistant/oasst1` & `oasst2`) into `uint16` shards with a sidecar manifest JSON (dataset revision, split, tokenizer hash, dtype, token counts, checksums, document boundaries). Stage shards on Colab's local ephemeral disk during training while keeping durable copies in Google Drive.
 - **Resumable checkpoints:** Save at optimizer-step boundaries with versioned filenames storing config, model, optimizer, scheduler, scaler (if used), step, tokens seen, sampler position, Python/NumPy/Torch/CUDA RNG states, git SHA, and tokenizer hash. Because Google Drive FUSE renames are not reliably atomic, write locally first, copy to a temp path on Drive, verify loadability, publish as current, and retain the previous valid checkpoint. Verify resume equivalence (`N` steps ≈ `k` steps → reload → `N-k` steps on identical batches within dtype tolerance).
 - **Measurement provenance:** Tag doc numbers as paper `(NN)` or measured, and label estimates `(est.)`. Never present paper figures or estimates as local measurements. Create append-only `research/MEASUREMENTS.md` before citing the first real measurement (logging date, git SHA, hardware, precision, config, software versions, command, metrics, and CU cost) and reference it from `research/CONTEXT.md`. Note: with natural-log NLL, `BPB = summed_val_NLL / (UTF8_target_bytes * ln(2))` — do not compute BPB from mean per-token loss.
 
@@ -82,7 +86,7 @@ Run checks CPU-first before spending GPU compute units:
 - **Inspect git first:** Run `git status` before editing. Never overwrite, revert, or reformat uncommitted work you do not own — ask first.
 - **Parallel safety:** Keep parallel tasks on disjoint file paths or separate worktrees/branches. Allow only one agent per `.ipynb` per task/branch and one writer at a time for shared docs (`README.md`, `research/CONTEXT.md`). Agree on interfaces before parallel coding.
 - **Independent review:** For consequential math, tokenizer, data-pipeline, training-loop, or checkpoint changes, have a different agent review the diff and re-run verification commands when another agent is available; otherwise perform and report a dedicated self-review.
-- **Handoff format** (put in chat, PR, or commit bodies — never add a mutable status diary file to the repo):
+- **Changelog & handoff discipline:** After completing a build or consequential edit, each agent MUST write or update its own concise file in `changelog/` (`YYYY-MM-DD_<scope>_<agent>.md` — one file per agent/task to avoid merge conflicts; follow `changelog/README.md`: *What built*, *Why / design choices*, *Key interfaces*, *Verification*). Keep chat/PR handoffs concise:
 
 ```text
 Changed: <files + stage/objective>
