@@ -2,7 +2,7 @@
 
 > **Purpose:** This is the engineering & learning knowledge base distilled from reading every PDF in [`research/`](./README.md) (`01` through `30`). Future sessions for **Stages 2–6** and **Beyond Stage 6** should use this file as the architectural, training, and hyperparameter reference for our **1M–125M Colab Pro (200 CU)** Mini-LLM build.
 >
-> **Status of these notes:** They are **starting hypotheses taken from papers, not results we have measured.** Most of the cited numbers come from models trained with far more data and compute than ours. Only Stage 1 is built so far. When our own experiments disagree with a number here, trust the experiment and update this file.
+> **Status of these notes:** They are **starting hypotheses taken from papers, not results we have measured.** Most of the cited numbers come from models trained with far more data and compute than ours. Real observed runs are logged in [`MEASUREMENTS.md`](./MEASUREMENTS.md) — when experiments disagree with a paper hypothesis here, trust the measurement.
 
 ---
 

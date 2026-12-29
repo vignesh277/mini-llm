@@ -14,7 +14,17 @@ A modern decoder-only Large Language Model built from first principles in pure P
 
 - **Architecture (2024–2026 frontier core):** Byte-level BPE (256 UTF-8 bytes, 0 `<UNK>`), Pre-RMSNorm, per-head **QK-Norm**, **RoPE**, **Grouped-Query Attention (GQA)** with FlashAttention (`SDPA`) + explicit-math toggle, bias-free **SwiGLU**, tied embeddings, preallocated **KV-Cache**, intra-document causal masking, **WSD** (Warmup-Stable-Decay) LR schedule, optional **Muon** optimizer, and assistant-only `-100` SFT masking.
 - **Scale reality:** On a 200 CU Colab budget (~2.5B tokens est. at 125M, vs. SmolLM2-135M's 2T tokens), expect fluent English and useful performance on **narrow, verifiable SFT tasks** — not a factually reliable general chatbot.
-- **Compute numbers are estimates `(est.)` until measured live** with `scripts/benchmark_gpu.py` on your account's `L4`, `A100`, or `G4` GPU.
+- **Compute numbers are estimates `(est.)` until measured live** with `scripts/benchmark_gpu.py` on your account's `L4`, `A100`, or `G4` GPU. Real observed runs are recorded in [`research/MEASUREMENTS.md`](research/MEASUREMENTS.md).
+
+---
+
+## First Run Results (`30m` Mini-Llama on Colab `L4`, 2026-12-29)
+
+First end-to-end verification run (`26.7M` params, `8,192` byte-level BPE vocab, `65.5M` TinyStories tokens, `bfloat16` + `torch.compile`, `~96k tok/s` at `2.73 CU/hr` ≈ `< 1 CU` total) followed by 2-epoch `OASST2` SFT (`640` steps) — full provenance in [`research/MEASUREMENTS.md`](research/MEASUREMENTS.md):
+
+![Mini-LLM 30M Pretraining Curves on TinyStories](docs/assets/pretrain_30m_tinystories.png)
+
+![Mini-LLM 30M Base vs SFT Comparison](docs/assets/sft_30m_base_vs_sft.png)
 
 ---
 
