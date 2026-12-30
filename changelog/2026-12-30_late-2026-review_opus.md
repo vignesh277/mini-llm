@@ -26,3 +26,15 @@
   - `h2:IMU`: EMA `0.560 → 0.574`.
   - Olmicro: sandwich norm eq. 2 and NoPE.
 - Unverified: reader-agent figures not listed above.
+
+## Cross-agent review (added same day)
+- Astra (GPT 6.3) and Neon (Gemini) reviewed §5.10 independently; the merged result is `research/CONTEXT.md` §5.11.
+- **Main fix:** Muon weight decay must scale inversely with the Muon LR. I verified this in `optimizer.py`: it applies `1 − lr·wd`.
+- **Also changed:**
+  - Optimizer arms are screened on BPB, with an SFT probe only on the two finalists.
+  - SFT LR grids are now explicit.
+  - The Muon guard now skips the bad update instead of only logging it.
+  - Sandwich-norm and gate inits are specified.
+  - Value residual is added ahead of Block AttnRes.
+- I corrected the §5.10 hybrid-speed wording: with fused kernels, the measured hybrid was faster.
+- **Open for the user:** whether to add a permissive code/JSON share to the data.
