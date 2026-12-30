@@ -1,6 +1,6 @@
 # Mini-LLM From Scratch (Ship First, Master Every Line)
 
-A modern decoder-only Large Language Model built from first principles in pure PyTorch — zero high-level training wrappers, MIT-licensed code, and an openly licensed **`Common Pile v0.1` + `OASST1/2`** data track designed for a single **Google AI Pro (200 CU)** Colab GPU.
+A modern decoder-only Large Language Model built from first principles in pure PyTorch — zero high-level training wrappers, MIT-licensed code, and a fully disclosed **`FineWeb-Edu` (ODC-By) + `OASST1/2`** data track designed for a single **Google AI Pro (200 CU)** Colab GPU.
 
 - **Visual Architecture:** Open [`docs/HLD.html`](docs/HLD.html) for inline SVG diagrams of the end-to-end pipeline, Mini-Llama tensor shapes, intra-document causal masking, WSD schedule, SFT `-100` masking, and 200-CU plan.
 - **Data & Licensing:** See [`DATA_LICENSES.md`](DATA_LICENSES.md) and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).

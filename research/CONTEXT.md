@@ -281,19 +281,16 @@ Reading all 30 papers also clarifies what to **intentionally skip** in Stages 1�
 
 ### 5.5 Data & Tokenizer (Proposal)
 
-- **Corpus: Common Pile v0.1, license-filtered per document** (Tier 1 allowlist in `DATA_LICENSES.md`: public domain, CC0, CC-BY, permissive code; CC-BY-SA only if the user opts in, in which case the weights become CC-BY-SA-4.0). Use the per-source `common-pile/<source>_filtered` datasets, because the consolidated `comma_v0.1_training_dataset` has no license column. Within that, **reweight toward everyday English and Q&A.**
-  - Comma's own mix is ~27% peS2o, ~19% code, ~9% legal/patent/government (`v2:CP` Table 7). That suits science, not our tasks.
-  - Upweight the Tier 1 parts of DOAB/PressBooks/LibreTexts/OER, peS2o/PubMed CC-BY papers, CC-YouTube/Hansard (spoken register), public-domain books, and permissively licensed Stack V2 for structure. Wikimedia and StackExchange are CC-BY-SA (Tier 2, opt-in). CCCC lacks per-document licenses and is excluded from Tier 1.
-  - Drop USPTO/USGPO/BHL/LoC. At 4–6B tokens no major source exceeds one epoch.
-  - **Check on the HF card first** that a per-source column exists.
-- **Exclude Comma's DPI subset from pretraining.** It contains SQuAD, NQ, CoQA, DROP, HotpotQA, Winogrande, GSM8K, Dolly, HH-RLHF (`v2:CP` Table 1), which would contaminate our evals.
-- **Known quality gap (accepted):** at 1.7B/28B tokens, Comma averages `40.8` vs FineWeb `43.7`, mostly commonsense (HellaSwag `39.9` vs `48.2`, PIQA `65.8` vs `73.4`) (`v2:CP` Table 9). FineWeb/FineWeb-Edu are **disallowed** (user decision 2026-12-30: legal safety first). Tier 1-only filtering will widen this gap; measure it with per-source val BPB rather than guessing.
-- **Cooldown mix:** adapt `v2:CP` Table 8 (DOAB, peS2o, Stack V2, OER/LibreTexts), keeping only documents that pass the license tier in use (Wikimedia/StackExchange only under Tier 2; no CCCC). Optionally add plain-text (no chat special tokens) instruction/QA data from approved sources only. Chat special tokens in midtraining drove Olmo's GSM8K `49.43 → 0` (`23` §3.5.4); instruction data in midtraining raised its base average `48.8 → 50.7` (`23` Table 10).
+- **Corpus (user decision 2026-12-30, "Option B"): `HuggingFaceFW/fineweb-edu`, config `sample-10BT`, pinned revision `87f09149`**, used openly and credited (ODC-By 1.0 + Common Crawl ToU; see `DATA_LICENSES.md`). `sample-10BT` is a random ~10B GPT-2-token sample of the full dataset, so 4–6B tokens is a single pass with no repetition.
+  - **Why:** best small-model data in the library. FineWeb-Edu at 1.7B/350B lifted MMLU `33 → 37` and ARC `46 → 57` over FineWeb (`13` §4); Comma averaged `40.8` vs FineWeb `43.7` at 1.7B/28B (`v2:CP` Table 9). L20-Edu-135M (`v2:L20`), the closest single-GPU analogue, trained on FineWeb-Edu.
+  - **Known weakness:** topic skew toward education/history and away from business, entertainment and everyday register, plus little code (`13` §4.1). If the Phase 6 eval shows format/structure gaps, consider a small, disclosed, licence-filtered Common Pile Stack V2 or StackExchange share (needs a `DATA_LICENSES.md` row first).
+  - **Fields to keep in the manifest:** `id`, `url`, `dump`, `score`/`int_score`, `token_count`, plus the revision. This lets us honour removal requests and audit provenance.
+- **Cooldown mix (proposal):** the same corpus restricted to the highest educational scores (e.g., `int_score >= 4`; measure the available volume in Phase 1). Optionally add plain-text (no chat special tokens) instruction/QA data from approved sources only. Chat special tokens in midtraining drove Olmo's GSM8K `49.43 → 0` (`23` §3.5.4); instruction data in midtraining raised its base average `48.8 → 50.7` (`23` Table 10).
 - **Dedup/decontamination:**
-  - Comma is already globally fuzzy-deduped (`v2:CP` §4.1). Global dedup can hurt (`13` §3.4), so don't over-dedup.
+  - FineWeb is already MinHash-deduplicated per snapshot (`13` §3.4). Global re-dedup can hurt, so don't over-dedup.
   - Decontaminate every eval and SFT-val set against pretraining shards with 8-gram matching (`04` §4; `23`: 8-gram at 0.5 overlap).
 - **Tokenizer:**
-  - 32,768 byte-level BPE trained on the **train split of the V2 mix** (not the raw Comma mix). Keep the current pre-tokenization regex and single-digit splitting (`10`). No normalization (`v2:CP` §4.4).
+  - 32,768 byte-level BPE trained on the **train split of the V2 corpus** (after the validation holdout). Run a CPU compression check (bytes/token for 16K vs 32K on FineWeb-Edu + task text) before any GPU A/B. Keep the current pre-tokenization regex and single-digit splitting (`10`). No normalization (`v2:CP` §4.4).
   - Reserve ~8–16 `<|reserved_k|>` special tokens (for context/tool roles) so SFT never resizes the vocab.
 
 ### 5.6 Post-Training & Evaluation (Proposal)
@@ -303,7 +300,7 @@ Reading all 30 papers also clarifies what to **intentionally skip** in Stages 1�
   - Size: thousands to tens of thousands of diverse, quality-filtered examples. LIMA quality filtering gave +0.5 on a 6-point scale; 2K → 32K examples plateaued at 7B (`15` §5).
   - Seed dozens or more examples per output format (`15` §6, App. E).
   - Task-specific constraint/rewrite/summarize data moved SmolLM2's IFEval `35.49 → 48.16` (`19` Table 10).
-  - Use only human-written Tier 1 data (OASST, Apache-2.0) plus **data our own code generates programmatically** from Tier 1 text, for example corrupt→correct pairs and templated extraction records.
+  - Use only human-written OASST data (Apache-2.0, `synthetic == False`) plus **data our own code generates programmatically** from the disclosed pretraining corpus, for example corrupt→correct pairs and templated extraction records.
   - Outputs of other models are disallowed (`DATA_LICENSES.md`).
 - **SFT recipe:**
   - Assistant-only loss, already built. Also mask erroneous segments (`25` §3.1).
@@ -331,7 +328,7 @@ Reading all 30 papers also clarifies what to **intentionally skip** in Stages 1�
 | 1 | Tokenizer (16K vs 32K bytes/token check), per-source Comma shards, held-out val, decontamination | Colab CPU / local | 3–5 | Manifest + checksums |
 | 2 | 125M throughput benchmark on L4 / A100 / G4 (end-to-end tokens/CU incl. compile) | GPU | 3 | Pick the GPU; fix the token budget |
 | 3 | Ablations at 30M–60M, ~200–250M tokens each: AdamW LR ×3, Muon-fixed ×2, baseline vs +gate vs +gate+AttnRes | L4 | ~20 | Adopt an add-on only if val BPB improves ≥~0.5% at ≤5% tok/s cost |
-| 4 | 125M pilot (~300M tokens) with the chosen config | Best GPU | ~5 | No spikes, loss tracks pilot, VRAM headroom |
+| 4 | 125M pilot (~150–200M tokens; 300M would cost ~6–10 CU at 29–51M tok/CU, est.) with the chosen config | Best GPU | ~5 | No spikes, loss tracks pilot, VRAM headroom |
 | 5 | Main pretrain + cooldown + checkpoint averaging | Best GPU | ~130 | Loss/BPB on track at each eval |
 | 6 | SFT sweep + rejection-sampling round + final eval | GPU | ~15 | Task-eval dev split |
 | — | Reserve | — | ~17 | — |
@@ -340,6 +337,35 @@ Reading all 30 papers also clarifies what to **intentionally skip** in Stages 1�
 
 ### 5.8 Open Decisions for the User
 
-1. ~~Data licensing~~ **Decided 2026-12-30:** legal safety first. No FineWeb/ODC-By web dumps and no other-model outputs; per-document license filtering.
-2. **CC-BY-SA opt-in:** include Wikimedia/StackExchange (better data; weights must then be CC-BY-SA-4.0) or stay Tier 1 only (weights Apache-2.0)?
+1. ~~Data licensing~~ **Decided 2026-12-30 (Option B):** FineWeb-Edu `sample-10BT`, openly disclosed and credited; weights Apache-2.0 with ODC-By/Common Crawl attribution. No hidden data, no other-model outputs.
+2. **SmolLM2-135M-Instruct comparison:** add the `transformers` dependency for evaluation only, or write a loader into our own model?
 3. **New dependencies:** none are required by this plan. Experiment tracking (W&B) or `lm-eval-harness` would need approval.
+
+### 5.9 Multi-Agent Plan Review (2026-12-30: Opus, Astra, Neon + the user's Gemini session)
+
+Supersedes the matching items above wherever they conflict.
+
+- **Task scope:** primary release targets are **JSON extraction** (classification folded in as a one-field schema) and **context-grounded QA with abstention**. **Constrained rewriting** (grammar fixing folded in) is third and ships only if it passes a predefined threshold. Keep a small OASST share for basic politeness; open chat is not a target.
+- **Upgrade A/B order:** baseline → gate only → AttnRes only → combine the winners (testing each alone avoids confounding). Prefer the baseline when results are inconclusive; repeat close calls across seeds.
+- **Attention speed (Phase 2):** benchmark explicit bool doc-mask vs `is_causal=True` (no doc mask) vs FlexAttention doc mask, with masks rebuilt per micro-batch on real packed shards. Keep the EOS-boundary loss mask in every arm. FlexAttention exists in local torch 2.16 (verified); check Colab's version.
+- **GPU:** chosen by measured end-to-end tokens/CU (L4 vs A100 vs G4 if offered). Colab High-RAM is system RAM, not GPU memory (Google FAQ); background execution is Pro+ only.
+- **Monitoring:** local `metrics.jsonl` synced to Drive periodically, plus an overwritten matplotlib `progress.png`. No TensorBoard dependency.
+- **SFT/eval:** freeze 600 test items plus a separate dev split; hold out source documents, template families and schemas; report raw and constrained decoding separately, plus abstention precision/recall and confidence intervals. Compare with **SmolLM2-135M-Instruct** (Apache-2.0) using its native chat template and matched decoding, inference only. This is a product comparison, not a compute-matched one.
+- **Must-fix before GPU spend (verified in code):**
+  1. Resume rejects a changed manifest or `seq_len` (`pretrain.py:100-103`, `shards.py:175`), which breaks the cooldown data switch and 1024→2048. Add an explicit phase-transition reload.
+  2. `metrics.jsonl` is written only to the ephemeral `out_dir` (`pretrain.py:121`). Sync it to Drive.
+  3. No session wall-clock limit. Add `--max-wall-minutes` with a shutdown margin.
+  4. Drive `_publish()` falls back to a full `copyfile` of every checkpoint (`checkpoint.py:66-70`). Publish via `latest.json` only on Drive, and keep cooldown-averaging snapshots outside normal pruning.
+  5. SFT saves only the epoch position (`sft.py`). Add true mid-epoch resume, plus a Muon path to match the pretraining optimizer.
+  6. OASST2 `synthetic` records are not filtered (`sft_datasets.py`).
+  7. No `<|reserved_k|>` tokens (`tokenizer/chat.py`). Add them before fitting the V2 tokenizer.
+  8. `benchmark_throughput` builds one mask from random tokens and reuses it (`inference/eval.py:146`).
+  9. `Muon.__init__` still defaults to `lr=0.02` (`optimizer.py:69`). Harmless via `build_optimizers`, but misleading.
+  10. Random-window sampling is with replacement, so one-pass coverage is unproven. Measure coverage and repetition.
+- **Budget:** the 125M pilot drops to ~150–200M tokens (Phase 4); re-total the phase table after the Phase 2 benchmark.
+- **Rejected claims from the Gemini session:** that the G4 needs Pro+, that High-RAM switches the A100 to 80 GB VRAM, fixed CU/hr rates, "near-zero" legal risk, and guaranteed quality gains.
+- **Work split (tracks, separate branches/PRs):**
+  - **Opus:** model flags, speed, session/resume fixes 1–5 and 8–9; `config.py`, `model/`, `training/`, `inference/eval.py`, `scripts/pretrain.py`, `scripts/benchmark_gpu.py`, model/train tests; integrator and owner of shared docs.
+  - **Astra:** FineWeb-Edu loader (config + revision), shard manifest provenance, decontamination, tokenizer (fix 7), coverage measurement (fix 10); `data/pretrain_datasets.py`, `data/shards.py`, new `data/decontam.py`, `tokenizer/`, `scripts/prepare_shards.py`, `scripts/train_tokenizer.py`, data/tokenizer tests.
+  - **Neon:** eval suite, programmatic SFT generators, constrained decoding, OASST filter (fix 6); new `src/minillm/eval/`, new `data/task_generators.py`, `data/sft_datasets.py`, new `inference/constrained.py`, `scripts/eval_suite.py`, SFT/eval tests.
+  - **First, agree the shared schemas:** document provenance fields, split IDs, eval JSONL, new config fields, reserved tokens. **Review rotation:** Astra reviews Opus, Neon reviews Astra, Opus reviews Neon.
