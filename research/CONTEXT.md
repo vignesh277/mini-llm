@@ -468,7 +468,7 @@ Astra and Neon each reviewed §5.10 against the paper texts and the code. Supers
   - Score schema validity separately from semantic field accuracy, under both raw and constrained decoding. Constrained decoding fixes syntax, not semantics (arXiv 2609.23742, abstract only).
   - Split unanswerable QA into missing-context and programmatic **decoy/wrong-attribute** negatives (arXiv 2608.22228, abstract only).
   - Train explicit abstention responses rather than relying on confidence thresholds, and log both error types (arXiv 2607.08456, abstract only).
-- **Open, user decision:** a licence-clean structured/code share.
+- ~~**Open, user decision:**~~ **Decided 2026-12-30:** add ~5% `common-pile/stackv2_edu_filtered` to the cooldown mix and the tokenizer sample, with a fail-closed licence allowlist (`DATA_LICENSES.md`). Measure JSON bytes/token with and without it in Phase 1. Sampled 241 rows: all carried permissive licences (MIT 163, Apache-2.0 46, BSD, ISC, Unlicense, CC0). Original proposal:
   - FineWeb-Edu is ~4% "Code & Hardware" (`h2:GC` Fig. 6), which may weaken JSON priors.
   - Neon proposes 5–10% permissively licensed code/JSON/config with fail-closed licence filtering, excluding CC-BY-SA so the weights can stay Apache-2.0.
   - Any new source needs explicit user approval and disclosure in `DATA_LICENSES.md`.

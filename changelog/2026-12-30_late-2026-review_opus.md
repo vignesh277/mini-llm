@@ -38,3 +38,8 @@
   - Value residual is added ahead of Block AttnRes.
 - I corrected the §5.10 hybrid-speed wording: with fused kernels, the measured hybrid was faster.
 - **Open for the user:** whether to add a permissive code/JSON share to the data.
+
+## Data decision (added same day)
+- The user approved a ~5% openly licensed code/JSON share in the cooldown and the tokenizer sample: `common-pile/stackv2_edu_filtered` at revision `c354dbe8`, fail-closed SPDX allowlist, per-document provenance. Recorded in `DATA_LICENSES.md` and CONTEXT §5.11.
+- Verified: dataset card, pinned revision via the HF API, and a 241-row sample whose `metadata.license` values were all permissive.
+- Next for Track B: loader preset + allowlist filter + JSON bytes/token measurement.
