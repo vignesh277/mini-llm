@@ -338,7 +338,7 @@ Reading all 30 papers also clarifies what to **intentionally skip** in Stages 1�
 ### 5.8 Open Decisions for the User
 
 1. ~~Data licensing~~ **Decided 2026-12-30 (Option B):** FineWeb-Edu `sample-10BT`, openly disclosed and credited; weights Apache-2.0 with ODC-By/Common Crawl attribution. No hidden data, no other-model outputs.
-2. **SmolLM2-135M-Instruct comparison:** add the `transformers` dependency for evaluation only, or write a loader into our own model?
+2. ~~SmolLM2 comparison~~ **Decided 2026-12-30:** write our own **eval-only loader** into `MiniLlama`, with no new dependency. SmolLM2-135M-Instruct (`config.json` checked 2026-12-30) maps directly onto our config: Llama, 30L × d576, 9Q/3KV (head_dim 64), SwiGLU `d_ff=1536`, tied embeddings, no biases, non-interleaved RoPE `theta=100000`, `rms_norm_eps=1e-5`, vocab 49,152, set with `use_qk_norm=False`. Read `model.safetensors` with a small stdlib + torch parser (8-byte header length + JSON header + raw tensors), its `tokenizer.json` with HF `tokenizers` (already allowed), and hard-code its ChatML template. Never train on its outputs. Doubles as an architecture check: a correct loader must produce fluent text and sane perplexity.
 3. **New dependencies:** none are required by this plan. Experiment tracking (W&B) or `lm-eval-harness` would need approval.
 
 ### 5.9 Multi-Agent Plan Review (2026-12-30: Opus, Astra, Neon + the user's Gemini session)
@@ -365,7 +365,7 @@ Supersedes the matching items above wherever they conflict.
 - **Budget:** the 125M pilot drops to ~150–200M tokens (Phase 4); re-total the phase table after the Phase 2 benchmark.
 - **Rejected claims from the Gemini session:** that the G4 needs Pro+, that High-RAM switches the A100 to 80 GB VRAM, fixed CU/hr rates, "near-zero" legal risk, and guaranteed quality gains.
 - **Work split (tracks, separate branches/PRs):**
-  - **Opus:** model flags, speed, session/resume fixes 1–5 and 8–9; `config.py`, `model/`, `training/`, `inference/eval.py`, `scripts/pretrain.py`, `scripts/benchmark_gpu.py`, model/train tests; integrator and owner of shared docs.
+  - **Opus:** model flags, speed, session/resume fixes 1–5 and 8–9, SmolLM2 eval-only loader (`model/hf_import.py`); `config.py`, `model/`, `training/`, `inference/eval.py`, `scripts/pretrain.py`, `scripts/benchmark_gpu.py`, model/train tests; integrator and owner of shared docs.
   - **Astra:** FineWeb-Edu loader (config + revision), shard manifest provenance, decontamination, tokenizer (fix 7), coverage measurement (fix 10); `data/pretrain_datasets.py`, `data/shards.py`, new `data/decontam.py`, `tokenizer/`, `scripts/prepare_shards.py`, `scripts/train_tokenizer.py`, data/tokenizer tests.
   - **Neon:** eval suite, programmatic SFT generators, constrained decoding, OASST filter (fix 6); new `src/minillm/eval/`, new `data/task_generators.py`, `data/sft_datasets.py`, new `inference/constrained.py`, `scripts/eval_suite.py`, SFT/eval tests.
   - **First, agree the shared schemas:** document provenance fields, split IDs, eval JSONL, new config fields, reserved tokens. **Review rotation:** Astra reviews Opus, Neon reviews Astra, Opus reviews Neon.
