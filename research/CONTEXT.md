@@ -240,6 +240,7 @@ Reading all 30 papers also clarifies what to **intentionally skip** in Stages 1�
   - Keep GQA `w_k`/`w_v` as whole matrices; per-KV-head orthogonalization caused instability (§2.2).
   - SFT with the **same optimizer** as pretraining. Muon-pretrain → AdamW-SFT gave the worst MMLU (`50.2` vs `55.7` Muon/Muon, Table 6). `sft.py` currently always uses AdamW.
   - Evidence floor: Muon's ~`0.52×` FLOPs claim (Fig. 1) was measured only at **≥399M** non-embedding params. Muon is an A/B candidate for us, not a default.
+  - **Update (§5.10):** reusing the AdamW LR is the default, not a tuned value. At 51M, `h2:Fact` picked Muon `0.016` vs AdamW `0.002` (8×) under the same Moonlight scale, so the Muon A/B must sweep its LR.
 
 ### 5.3 Architecture Verdicts
 
@@ -253,7 +254,7 @@ Reading all 30 papers also clarifies what to **intentionally skip** in Stages 1�
 | Context 1024 → 2048 | **1024 for the main run, 2048 in the cooldown** (θ=10k is fine at 2K) | Short-ctx-then-extend pattern: `21` §3.2, `25` §2.3. Context-QA / JSON prompts need >1K |
 | Chunked LM-head + CE loss | **Adopt** (memory; verify parity vs unchunked) | `25` §2.4.1 |
 | z-loss `1e-5` | Optional, cheap | `23` Table 33 |
-| Sandwich (pre+post) norm | Skip (no ablation anywhere) | `20`/`28` use it, `21` does not |
+| Sandwich (pre+post) norm + embedding RMSNorm | **A/B (upgraded 2026-12-30, see §5.10)** | `20`/`28` use it, `21` does not; `h2:Fact` main effect `−0.019` nats at 51M; Olmicro uses it at 275M+ |
 | Canon layers | Skip for V2: gain within seed noise at 1.3B/100B; breaks intra-document masking without extra work | `v2:Canon` Table 1, §App. C.1 |
 | mHC | Skip: matched by Block AttnRes at ~6× less memory traffic; needs fused kernels | `24` Table 2; `26` Table 2 |
 | Mamba-3 / hybrids, GDN, MemOnce | Skip: 180M gain small (PPL `16.89 → 16.59`) on 100B tokens vs an untuned baseline; **slower prefill at 2K** (`1.08 s` vs `2.02 s`); custom Triton/TileLang/CuTe kernels | `27` Tables 3, 7; `30` |
@@ -338,7 +339,7 @@ Reading all 30 papers also clarifies what to **intentionally skip** in Stages 1�
 ### 5.8 Open Decisions for the User
 
 1. ~~Data licensing~~ **Decided 2026-12-30 (Option B):** FineWeb-Edu `sample-10BT`, openly disclosed and credited; weights Apache-2.0 with ODC-By/Common Crawl attribution. No hidden data, no other-model outputs.
-2. **SmolLM2-135M-Instruct comparison:** add the `transformers` dependency for evaluation only, or write a loader into our own model?
+2. ~~SmolLM2 comparison~~ **Decided 2026-12-30:** write our own **eval-only loader** into `MiniLlama`, with no new dependency. SmolLM2-135M-Instruct (`config.json` checked 2026-12-30) maps directly onto our config: Llama, 30L × d576, 9Q/3KV (head_dim 64), SwiGLU `d_ff=1536`, tied embeddings, no biases, non-interleaved RoPE `theta=100000`, `rms_norm_eps=1e-5`, vocab 49,152, set with `use_qk_norm=False`. Read `model.safetensors` with a small stdlib + torch parser (8-byte header length + JSON header + raw tensors), its `tokenizer.json` with HF `tokenizers` (already allowed), and hard-code its ChatML template. Never train on its outputs. Doubles as an architecture check: a correct loader must produce fluent text and sane perplexity.
 3. **New dependencies:** none are required by this plan. Experiment tracking (W&B) or `lm-eval-harness` would need approval.
 
 ### 5.9 Multi-Agent Plan Review (2026-12-30: Opus, Astra, Neon + the user's Gemini session)
@@ -365,7 +366,109 @@ Supersedes the matching items above wherever they conflict.
 - **Budget:** the 125M pilot drops to ~150–200M tokens (Phase 4); re-total the phase table after the Phase 2 benchmark.
 - **Rejected claims from the Gemini session:** that the G4 needs Pro+, that High-RAM switches the A100 to 80 GB VRAM, fixed CU/hr rates, "near-zero" legal risk, and guaranteed quality gains.
 - **Work split (tracks, separate branches/PRs):**
-  - **Opus:** model flags, speed, session/resume fixes 1–5 and 8–9; `config.py`, `model/`, `training/`, `inference/eval.py`, `scripts/pretrain.py`, `scripts/benchmark_gpu.py`, model/train tests; integrator and owner of shared docs.
+  - **Opus:** model flags, speed, session/resume fixes 1–5 and 8–9, SmolLM2 eval-only loader (`model/hf_import.py`); `config.py`, `model/`, `training/`, `inference/eval.py`, `scripts/pretrain.py`, `scripts/benchmark_gpu.py`, model/train tests; integrator and owner of shared docs.
   - **Astra:** FineWeb-Edu loader (config + revision), shard manifest provenance, decontamination, tokenizer (fix 7), coverage measurement (fix 10); `data/pretrain_datasets.py`, `data/shards.py`, new `data/decontam.py`, `tokenizer/`, `scripts/prepare_shards.py`, `scripts/train_tokenizer.py`, data/tokenizer tests.
   - **Neon:** eval suite, programmatic SFT generators, constrained decoding, OASST filter (fix 6); new `src/minillm/eval/`, new `data/task_generators.py`, `data/sft_datasets.py`, new `inference/constrained.py`, `scripts/eval_suite.py`, SFT/eval tests.
   - **First, agree the shared schemas:** document provenance fields, split IDs, eval JSONL, new config fields, reserved tokens. **Review rotation:** Astra reviews Opus, Neon reviews Astra, Opus reviews Neon.
+
+### 5.10 Late-2026 Update Review (2026-12-30)
+
+The 37-paper library stops around mid-2026. This pass read 12 later preprints and the Olmicro report directly, not search summaries. Supersedes §5.2–§5.9 where they conflict. All are unreviewed preprints. Sources are not in the library and are not committed (`h2:` tags):
+
+- `h2:Small` = 2612.08388 "Muon Can Fail Silently on Small Blocks"
+- `h2:FTgap` = 2611.03633 "Pretraining Data Scale Reverses the Muon–AdamW Fine-Tuning Gap"
+- `h2:Switch` = 2610.22650 "The Ephemeral Cost of Switching Optimizers Across LLM Training Stages"
+- `h2:GS` = 2610.37647 "MuonGS"
+- `h2:IMU` = 2602.02522 "IMU-1"
+- `h2:Fact` = 2611.24540 "Do Frontier Model Ingredients Add Up?"
+- `h2:LinAttn` = 2607.07953 "Linear Attention Architectures…"
+- `h2:Hybrid` = 2606.15378 "Rethinking the Role of Efficient Attention in Hybrid Architectures"
+- `h2:Order` = 2610.18104 "The Effect of Layer Ordering in Hybrid Architectures"
+- `h2:PPT` = 2609.39827 "Synthetic Pre-pretraining Survives Scale…"
+- `h2:Cohere` = 2610.40051 "Rethinking Pre-pretraining"
+- `h2:GC` = 2612.02061 "Generative Curation…"
+- `h2:Olmicro` = Ai2 Olmicro report (allenai.org/papers/olmicro, released 2026-11-30)
+
+**Bottom line:** the V2 dense core stays. The review changes the ablation queue and the SFT optimizer rule, and adds two cheap checks.
+
+**Architecture**
+- **Gated DeltaNet hybrids: Skip for V2.** The trend is real: Olmicro 275M is 10 layers with 8 GDN and 2 attention (`h2:Olmicro` Table 3), and Qwen3.5 is reported to use a similar mix. But the gains don't carry over to our setup:
+  - **Short context, small scale:** the gain is 0.03–0.06 nats at equal tokens, from single runs (`h2:LinAttn` Table 2: 350M on 15B tokens, `2.413 → 2.356` with AdamW, `2.349 → 2.321` with Muon). The gain roughly halves under Muon.
+  - **Another study finds almost no gain:** validation loss "closely overlaps" a transformer (`h2:Hybrid` Fig. 2). Its benefits show up in long-context perplexity.
+  - **Olmicro has no pure-transformer control.** Its 275M trained on 623B tokens, about 2,000 tokens per parameter.
+  - **Speed:** with fused kernels the hybrid trained *faster* than softmax at 4K context (`h2:LinAttn` Table 2, measured). We cannot use those kernels, and a pure-PyTorch chunked GDN would likely make each step 15–50% slower (est., unmeasured). The real blockers are that unproven speed and the implementation and parity-test effort.
+  - **Revisit for V3** as a small learning module.
+- **Sandwich norm + embedding RMSNorm: upgraded from Skip to A/B.** Sublayers become `x + Norm(f(Norm(x)))`, and the embedding gets its own RMSNorm.
+  - **Evidence:** the only measured gain among the new add-ons, `−0.019` nats on two seeds at 51M / 300M tokens (`h2:Fact` Table 2).
+  - **Usage:** Olmicro uses it at every size (`h2:Olmicro` eq. 2). Its reason is an at-init analysis, not an ablation.
+  - **Risk:** the post-norm gain resets each sublayer's output scale, so it conflicts with our `1/√(2L)` residual-projection init. Choose the post-norm gain init deliberately and test it.
+- **Gated attention: still A/B, lower priority.**
+  - An elementwise gate paid for by a narrower FFN was null at 51M: `+0.002` nats (`h2:Fact`).
+  - Our head-wise gate adds ~147K params and takes nothing from the FFN.
+  - If adopted, use `2·σ(g)` so output scale is unchanged at init (`h2:IMU`).
+- **Skip:** NoPE (helps only in hybrids or long context), head_dim 128, FFN 8·d, untied 100K vocab, and value residual and `1/√l` scaling (`h2:IMU`: each under 0.4%, single seed).
+
+**Optimizer and SFT**
+- **Muon A/B: raise its priority and sweep its LR at {1×, 3×, 8×} the AdamW peak.**
+  - Muon won in every matched pair it was tested in: `−0.051` nats at 51M (`h2:Fact`) and `−0.064` at 350M (`h2:LinAttn`).
+  - At 51M, the LR sweep picked 8× the AdamW LR under the Moonlight scale (`h2:Fact` setup).
+  - §5.2's "reuse the AdamW LR" stays as the code default, but it is untuned.
+- **Judge the Muon A/B on the post-SFT task eval, not on pretraining BPB.**
+  - At 100M, Muon's fine-tuning advantage reverses past ~40–80 tokens/param (`h2:FTgap` Table 2).
+  - Our ~32–48 tokens/param sits right at that crossover.
+- **SFT optimizer: match the pretraining optimizer** (Muon→Muon, AdamW→AdamW), and sweep the SFT LR at 1× and 2×.
+  - Matching reduces forgetting (`h2:Switch`), which our narrow SFT needs.
+  - At 1.2B, switching optimizers cost only about seed noise (±0.2 points) once LRs were tuned. Muon-pretrained models wanted 2× the AdamW SFT LR (`h2:Switch` Table 5).
+  - This makes must-fix item 5 (SFT Muon path) a requirement.
+- **Muon small-block failure:** this doesn't apply to our current code, so the check below is enough.
+  - **The failure:** it appears with per-head blocks, bf16 iterations and Polar Express coefficients (`h2:Small` §4).
+  - **Our code avoids all three:** it orthogonalizes whole `w_k`/`w_v` (256×768), iterates in fp32, and uses the original quintic, each of which removed the failure.
+  - **The check:** log the largest absolute entry of each orthogonalized update and flag any value above `1.5` (`h2:Small` measured the cost at 0.5–0.7% of a step).
+  - **Rule:** never switch to bf16 Newton–Schulz, Polar Express or per-head splitting without a margin of at least 2%.
+- **Optional low-priority arm:** cautious weight decay, which decays only where the update and weight have the same sign (`h2:IMU` Table 6: `−0.97%` train loss, single seed).
+- **Skip:** MuonGS (+1–3% at our ~2× Chinchilla, `h2:GS` Fig. 7) and NorMuon. Keep weight decay on Muon; Muon without weight decay was worst in `h2:GS`.
+- **Checkpoint averaging:** compare EMA with `β = 0.8` over the cooldown checkpoints against the uniform average, offline at no training cost. This raised the benchmark average from `0.560` to `0.574` at 430M (`h2:IMU` Table 3).
+
+**Data**
+- **No synthetic pre-pretraining phase.**
+  - At 3e18 FLOPs, the same compute as our run (~3.75e18), pre-pretraining never beat natural text: FineWeb BPB `0.9234` baseline vs `0.9248` for 1% k-Dyck, 3 seeds (`h2:Cohere` Table 10).
+  - The gains in `h2:PPT` start at 500M and are measured on downstream tasks only, not loss.
+  - A reported gain disappeared once init was fixed to N(0, 0.02) (`h2:Cohere` Fig. 3), which we already use.
+  - Optional, only with spare CU: interleave about 1% programmatic k-Dyck throughout training, judged on our context-QA eval.
+- **Keep** FineWeb-Edu `sample-10BT` and the high-quality cooldown subset.
+  - `h2:GC`'s LLM-rewritten corpus is ineligible under `DATA_LICENSES.md`.
+  - Its "FineWeb-Edu is worse" result is confounded by data repetition and a code-heavy eval.
+
+**Revised Phase 3 ablation queue** (30–60M, ~200–250M tokens, two seeds on close calls; replaces the §5.9 A/B order):
+1. **Optimizer:** AdamW at peak LR {6e-4, 1e-3, 2e-3} vs Muon at {1×, 3×, 8×} the best AdamW LR.
+2. **On the winning optimizer, one add-on at a time:** sandwich norm + embedding RMSNorm, head-wise gate, Block AttnRes.
+3. **Combine the winners** and check for interactions; `h2:Fact` measured pairwise interactions of ~0.01 nats.
+
+The adoption gate is unchanged: val BPB at least ~0.5% better at no more than 5% tok/s cost. The extra arms add about 4–6 CU to Phase 3 (est.); take them from the reserve.
+
+### 5.11 Cross-Agent Review of §5.10 (2026-12-30: Astra, Neon, Opus)
+
+Astra and Neon each reviewed §5.10 against the paper texts and the code. Supersedes §5.10 where they conflict.
+
+- **Agreed by all three:** keep the dense core and skip GDN; no synthetic pre-pretraining; sandwich norm and the head-wise gate stay A/B arms; SFT defaults to the pretraining optimizer.
+- **Muon weight decay must scale with its LR (bug in the plan, verified).** `optimizer.py` applies `p *= 1 − lr·wd`, so the 8× LR arm would also get 8× the weight decay. `h2:Fact` held `η·λ = 2e-4` constant across optimizers. In the LR sweep, set `wd_muon = wd_adamw · adamw_lr / muon_lr` (0.1 / 0.033 / 0.0125 at 1× / 3× / 8×). Keep the AdamW group's settings fixed.
+- **The Phase 3 proxy cannot settle Muon vs AdamW after SFT.** At 30–60M and 200–250M tokens the proxies see ~4–8 tokens/param, against 32–48 in V2, so they cannot reproduce `h2:FTgap`'s crossover. Revised gate:
+  1. Screen all optimizer arms on val BPB and end-to-end tokens/CU.
+  2. Run one cheap, identical SFT probe on the **two finalists only** (best AdamW, best Muon): ~3K mixed task examples for 1–2 epochs. Score teacher-forced gold-answer BPB on the dev split, constrained exact match on 1–2-field JSON, abstention F1 on ~150 items, and the FineWeb-Edu val-BPB change (forgetting).
+  3. Treat that as provisional evidence. Recheck forgetting on the 125M Phase 4 pilot.
+- **SFT LR grids, explicit:** AdamW-pretrained models `{3e-5, 1e-4, 3e-4}`; Muon-pretrained models `{1e-4, 3e-4, 6e-4}`, holding `η·λ` fixed. Keep one AdamW-SFT control on the Muon checkpoint.
+- **Muon guard:** before applying the update, check `!isfinite(update)` or `|update|.amax() > 1.5`. If it trips, skip that parameter's update rather than corrupting the weights. Reduce on the GPU and read the flag only on log steps, so there is no per-step `.item()` sync. Add `h2:Small`'s post-run weight audit.
+- **Sandwich-norm init (our hypothesis):** embedding RMSNorm gain `1`, projections at the ordinary `N(0, 0.02)` with no `1/√(2L)` scaling (post-norm cancels it), and post-norm gains initialized to `1/√(2L) ≈ 0.177`. Olmicro uses unit gains. Before the A/B, check layerwise residual RMS, grad norms, and step-0 loss ≈ `ln V`.
+- **Gate init:** zero the gate projection so `2·σ(g)` starts exactly at identity (`h2:IMU` Eq. 3).
+- **Value residual: new cheap A/B arm, ahead of Block AttnRes.**
+  - Evidence: JugnuLM-110M (arXiv 2609.14715, Sep 2026, ~8B FineWeb-Edu tokens) raised ARC-Easy `52.48 → 54.67`, single-seed and sequential (Astra-checked). `h2:IMU` measured `−0.38%` train loss.
+  - Budget rule: if Phase 3 runs over budget, drop AttnRes first.
+- **Phase 3 size:** run the optimizer and add-on screens at **30M / 200M tokens**. Repeat with a second seed only for close calls. Phase 3 is likely 24–26 CU (est.), above §5.7's ~20, with the difference taken from the reserve.
+- **Eval additions (Neon's track):**
+  - Score schema validity separately from semantic field accuracy, under both raw and constrained decoding. Constrained decoding fixes syntax, not semantics (arXiv 2609.23742, abstract only).
+  - Split unanswerable QA into missing-context and programmatic **decoy/wrong-attribute** negatives (arXiv 2608.22228, abstract only).
+  - Train explicit abstention responses rather than relying on confidence thresholds, and log both error types (arXiv 2607.08456, abstract only).
+- ~~**Open, user decision:**~~ **Decided 2026-12-30:** add ~5% `common-pile/stackv2_edu_filtered` to the cooldown mix and the tokenizer sample, with a fail-closed licence allowlist (`DATA_LICENSES.md`). Measure JSON bytes/token with and without it in Phase 1. Sampled 241 rows: all carried permissive licences (MIT 163, Apache-2.0 46, BSD, ISC, Unlicense, CC0). Original proposal:
+  - FineWeb-Edu is ~4% "Code & Hardware" (`h2:GC` Fig. 6), which may weaken JSON priors.
+  - Neon proposes 5–10% permissively licensed code/JSON/config with fail-closed licence filtering, excluding CC-BY-SA so the weights can stay Apache-2.0.
+  - Any new source needs explicit user approval and disclosure in `DATA_LICENSES.md`.
