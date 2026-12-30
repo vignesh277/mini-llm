@@ -1,0 +1,28 @@
+# 2026-12-30 · Late-2026 research update review · Opus
+
+## What built
+- `research/CONTEXT.md` §5.10: a review of 12 preprints from after the 37-paper library, plus Ai2's Olmicro report, read from the papers themselves.
+- §5.3: sandwich norm + embedding RMSNorm moved from Skip to A/B.
+- §5.2: a note that the Muon LR default is untuned.
+
+## Why / design choices
+- The user pointed out that the library stops around mid-2026, so the V2 design needed a check against later work before architecture code is written.
+- **Kept:** the dense core. Gated DeltaNet hybrids gain 0.03–0.06 nats at short context, or nothing in one study. Without the `fla` kernels, they likely cost as much speed as that gain buys.
+- **Changed:**
+  - The Phase 3 ablation queue now runs optimizers first, including a Muon LR sweep at 1×/3×/8× the AdamW peak, then add-ons one at a time.
+  - SFT uses the same optimizer as pretraining.
+  - The Muon A/B is judged after SFT, not on pretraining BPB.
+- **Added:** a check on the largest absolute entry of each Muon update.
+- **Rejected:** synthetic pre-pretraining (no gain at our compute), LLM-rewritten corpora (licence), MuonGS and NorMuon.
+
+## Key interfaces
+- No code changed. New config work for Track A: a sandwich-norm flag, a Muon update max-entry check, and an SFT optimizer that follows pretraining.
+
+## Verification
+- PDFs were downloaded from arXiv and allenai.org to the session scratchpad. They are not committed.
+- Three parallel reader agents each covered one area. I spot-checked these numbers in the paper text:
+  - `h2:Fact`: LRs `0.002` vs `0.016` and the S effect `−0.0194`.
+  - `h2:Cohere`: Table 10 BPB `0.9234` / `0.9248` / `0.9270`.
+  - `h2:IMU`: EMA `0.560 → 0.574`.
+  - Olmicro: sandwich norm eq. 2 and NoPE.
+- Unverified: reader-agent figures not listed above.
