@@ -43,7 +43,7 @@ A curated collection of **30 foundational & frontier LLM research papers** (2015
 | # | Paper (Official Link) | Why It Matters Here |
 | :-: | :--- | :--- |
 | `12` | [**Training Compute-Optimal Large Language Models (Chinchilla)**](https://arxiv.org/abs/2203.15556) *(Hoffmann et al., 2022)* | Established the ~20 tokens-per-parameter rule that guides how many tokens we train our 125M model on. |
-| `13` | [**The FineWeb Datasets: Decanting the Web for the Finest Text Data at Scale**](https://arxiv.org/abs/2406.17557) *(Penedo et al., 2024)* | Explains **FineWeb-Edu** (studied for its filtering methods only; **not used** as training data, see `DATA_LICENSES.md`) and why data quality beats raw token count. |
+| `13` | [**The FineWeb Datasets: Decanting the Web for the Finest Text Data at Scale**](https://arxiv.org/abs/2406.17557) *(Penedo et al., 2024)* | Explains **FineWeb-Edu** (our **V2 pretraining dataset**, `sample-10BT`; see `DATA_LICENSES.md`) and why data quality beats raw token count. |
 
 ### Stage 6: Chat Fine-Tuning (SFT & Alignment)
 | # | Paper (Official Link) | Why It Matters Here |
